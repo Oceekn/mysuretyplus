@@ -21,8 +21,7 @@ const CalculatorContainer = styled.div`
 `;
 
 const RiskCalculator = ({ simulationResults }) => {
-  console.log('🔍 RiskCalculator - Props reçues:', simulationResults);
-  console.log('🔍 RiskCalculator - ID de simulation:', simulationResults?.id);
+  // Props reçues pour le calcul de risque
   
   const [riskForm] = Form.useForm();
   const [provisionForm] = Form.useForm();
@@ -92,10 +91,10 @@ const RiskCalculator = ({ simulationResults }) => {
   };
 
   const getRiskColor = (riskLevel) => {
-    if (riskLevel >= 5) return '#cf1322';
-    if (riskLevel >= 2.5) return '#fa8c16';
-    if (riskLevel >= 1) return '#faad14';
-    return '#52c41a';
+    if (riskLevel >= 5) return '#cf1322'; // Rouge pour risque élevé (5%+)
+    if (riskLevel >= 2) return '#fa8c16'; // Orange pour risque modéré (2-5%)
+    if (riskLevel >= 1) return '#52c41a'; // Vert pour risque faible (1-2%)
+    return '#52c41a'; // Vert pour risque très faible (<1%)
   };
 
   return (

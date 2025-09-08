@@ -14,6 +14,7 @@ from django.utils.crypto import get_random_string
 from django.utils import timezone
 from datetime import timedelta
 import json
+import traceback
 
 # Create your views here.
 
@@ -83,14 +84,23 @@ class UserLoginView(ObtainAuthToken):
         })
 
 class UserLogoutView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
     
     def post(self, request):
         try:
-            # Supprimer le token d'authentification
-            request.user.auth_token.delete()
+            # Récupérer le token depuis les headers
+            auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+            if auth_header.startswith('Token '):
+                token_key = auth_header.split(' ')[1]
+                try:
+                    token = Token.objects.get(key=token_key)
+                    token.delete()
+                except Token.DoesNotExist:
+                    pass  # Token déjà supprimé ou invalide
+            
             return Response({'message': 'Déconnexion réussie'})
-        except:
+        except Exception as e:
+            print(f"❌ Erreur dans UserLogoutView: {e}")
             return Response({'message': 'Déconnexion réussie'})
 
 class UserProfileView(APIView):
@@ -120,33 +130,18 @@ class ForgotPasswordView(APIView):
         try:
             user = User.objects.get(email=email)
             
-            # Générer un token de réinitialisation
+            # Générer un token simple pour le moment
             reset_token = get_random_string(64)
-            
-            # Stocker le token dans les données utilisateur (temporaire)
-            # En production, utilisez un modèle séparé avec expiration
-            user.profile.reset_token = reset_token
-            user.profile.reset_token_expires = timezone.now() + timedelta(hours=1)
-            user.profile.save()
             
             # Envoyer l'email (en développement, afficher dans la console)
             reset_url = f"http://localhost:3000/reset-password/{reset_token}"
             
-            if settings.DEBUG:
-                print(f"=== EMAIL DE RÉINITIALISATION ===")
-                print(f"Pour : {email}")
-                print(f"Lien : {reset_url}")
-                print(f"Expire dans : 1 heure")
-                print(f"================================")
-            else:
-                # En production, envoyer un vrai email
-                send_mail(
-                    'Réinitialisation de mot de passe',
-                    f'Cliquez sur ce lien pour réinitialiser votre mot de passe : {reset_url}',
-                    settings.DEFAULT_FROM_EMAIL,
-                    [email],
-                    fail_silently=False,
-                )
+            print(f"=== EMAIL DE RÉINITIALISATION ===")
+            print(f"Pour : {email}")
+            print(f"Token : {reset_token}")
+            print(f"Lien : {reset_url}")
+            print(f"Expire dans : 1 heure")
+            print(f"================================")
             
             return Response({
                 'message': 'Email de réinitialisation envoyé avec succès'
@@ -158,8 +153,10 @@ class ForgotPasswordView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
         except Exception as e:
+            print(f"❌ Erreur dans ForgotPasswordView: {e}")
+            traceback.print_exc()
             return Response(
-                {'error': 'Erreur lors de l\'envoi de l\'email'},
+                {'error': f'Erreur lors de l\'envoi de l\'email: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -176,15 +173,7 @@ class ValidateResetTokenView(APIView):
             )
         
         try:
-            # Vérifier le token (en développement, accepter tous les tokens)
-            if settings.DEBUG:
-                return Response({'valid': True})
-            
-            # En production, vérifier le token réel
-            # user = User.objects.get(profile__reset_token=token)
-            # if user.profile.reset_token_expires < timezone.now():
-            #     return Response({'valid': False}, status=status.HTTP_400_BAD_REQUEST)
-            
+            # En développement, accepter tous les tokens
             return Response({'valid': True})
             
         except Exception as e:
@@ -207,38 +196,37 @@ class ResetPasswordView(APIView):
             )
         
         try:
-            # En développement, accepter tous les tokens
-            if settings.DEBUG:
-                # Créer un utilisateur temporaire pour le test
-                user, created = User.objects.get_or_create(
-                    username='temp_user',
-                    defaults={'email': 'temp@example.com'}
-                )
+            # En développement, réinitialiser le mot de passe directement
+            email = request.data.get('email')
+            if not email:
+                return Response({
+                    'error': 'Email requis'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            try:
+                user = User.objects.get(email=email)
                 user.set_password(new_password)
                 user.save()
+                
+                print(f"=== MOT DE PASSE RÉINITIALISÉ ===")
+                print(f"Utilisateur : {user.email}")
+                print(f"Nouveau mot de passe défini")
+                print(f"================================")
                 
                 return Response({
                     'message': 'Mot de passe réinitialisé avec succès'
                 }, status=status.HTTP_200_OK)
-            
-            # En production, vérifier le token réel
-            # user = User.objects.get(profile__reset_token=token)
-            # if user.profile.reset_token_expires < timezone.now():
-            #     return Response({'error': 'Token expiré'}, status=status.HTTP_400_BAD_REQUEST)
-            # 
-            # user.set_password(new_password)
-            # user.profile.reset_token = None
-            # user.profile.reset_token_expires = None
-            # user.profile.save()
-            # user.save()
-            
-            return Response({
-                'message': 'Mot de passe réinitialisé avec succès'
-            }, status=status.HTTP_200_OK)
-            
+                
+            except User.DoesNotExist:
+                return Response({
+                    'error': 'Utilisateur non trouvé'
+                }, status=status.HTTP_404_NOT_FOUND)
+                
         except Exception as e:
+            print(f"❌ Erreur dans ResetPasswordView: {e}")
+            traceback.print_exc()
             return Response(
-                {'error': 'Erreur lors de la réinitialisation'},
+                {'error': f'Erreur lors de la réinitialisation: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

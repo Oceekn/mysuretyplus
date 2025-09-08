@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
 
+// Configuration de base pour axios
+axios.defaults.baseURL = 'http://localhost:8000';
+
 const AuthContext = createContext();
 
 export const useAuth = () => {
@@ -29,12 +32,19 @@ export const AuthProvider = ({ children }) => {
 
   const checkAuthStatus = async () => {
     try {
-      const response = await axios.get('/api/users/profile/');
+      const response = await axios.get('/api/users/profile/', {
+        headers: { 'Authorization': `Token ${token}` }
+      });
       setUser(response.data);
       setLoading(false);
     } catch (error) {
+      // Token invalide, déconnexion
       // Token invalide, déconnecter l'utilisateur
-      logout();
+      setToken(null);
+      setUser(null);
+      localStorage.removeItem('token');
+      delete axios.defaults.headers.common['Authorization'];
+      setLoading(false);
     }
   };
 
@@ -69,13 +79,8 @@ export const AuthProvider = ({ children }) => {
         password
       });
       
-      const { token: authToken, ...userData } = response.data;
-      
-      setToken(authToken);
-      setUser(userData);
-      localStorage.setItem('token', authToken);
-      axios.defaults.headers.common['Authorization'] = `Token ${authToken}`;
-      
+      // Ne pas connecter automatiquement après l'inscription
+      // Juste retourner le succès pour rediriger vers la page de connexion
       return { success: true };
     } catch (error) {
       return {
@@ -88,7 +93,9 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       if (token) {
-        await axios.post('/api/users/logout/');
+        await axios.post('/api/users/logout/', {}, {
+          headers: { 'Authorization': `Token ${token}` }
+        });
       }
     } catch (error) {
       console.error('Erreur lors de la déconnexion:', error);

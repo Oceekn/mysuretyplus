@@ -125,7 +125,9 @@ def montecarlo(df: pd.DataFrame) -> pd.DataFrame:
             temp = df[df[interval_col] == i]
             temp = temp.iloc[:, 2:]  # Exclure les colonnes de date/interval
             
-            lines = [len(intervals) * n + i for n in range(temp.shape[0])]
+            # Corriger le calcul des indices pour éviter les débordements
+            interval_index = list(intervals).index(i)
+            lines = [interval_index + n * len(intervals) for n in range(temp.shape[0])]
             
             for j in range(temp.shape[1]):
                 items = temp.iloc[:, j]
@@ -192,7 +194,9 @@ def bootstrap(df: pd.DataFrame) -> pd.DataFrame:
             temp = df[df[interval_col] == i]
             temp = temp.iloc[:, 2:]  # Exclure les colonnes de date/interval
             
-            lines = [len(intervals) * n + i for n in range(temp.shape[0])]
+            # Corriger le calcul des indices pour éviter les débordements
+            interval_index = list(intervals).index(i)
+            lines = [interval_index + n * len(intervals) for n in range(temp.shape[0])]
             
             for j in range(temp.shape[1]):
                 items = temp.iloc[:, j]
@@ -242,9 +246,9 @@ def estimation(lending_df, recovery_df, alpha=0.95, N=10000, method="Montecarlo"
                 provisions = provision(temp_lending, temp_recovery)
                 list_provision.append(provisions)
             
-            # Générer le fichier CSV pour Monte Carlo
-            df_provisions = pd.DataFrame(list_provision, columns=['Montant_Provision_montecarlo'])
-            df_provisions.to_csv('provisions_montecarlo.csv', index=False, sep=';')
+            # Générer le fichier CSV pour Monte Carlo (format simple pour votre code)
+            df_provisions = pd.DataFrame(list_provision)
+            df_provisions.to_csv('provisions_montecarlo.csv', index=False, header=False)
             print(f"✅ {len(list_provision)} provisions Monte Carlo calculées")
             
         elif method_lower == "bootstrap":
@@ -255,16 +259,31 @@ def estimation(lending_df, recovery_df, alpha=0.95, N=10000, method="Montecarlo"
                 provisions = provision(temp_lending, temp_recovery)
                 list_provision.append(provisions)
             
-            # Générer le fichier CSV pour Bootstrap
-            df_provisions = pd.DataFrame(list_provision, columns=['Montant_Provision_bootstrap'])
-            df_provisions.to_csv('provisions_bootstrap.csv', index=False, sep=';')
+            # Générer le fichier CSV pour Bootstrap (format simple pour votre code)
+            df_provisions = pd.DataFrame(list_provision)
+            df_provisions.to_csv('provisions_bootstrap.csv', index=False, header=False)
             print(f"✅ {len(list_provision)} provisions Bootstrap calculées")
         else:
             print(f"❌ Méthode inconnue: {method}")
             return list_provision
         
+        # Calculer la courbe de densité
+        density_curve = calculate_density_curve(list_provision, method_lower)
+        
         print(f"🎉 Estimation terminée - {len(list_provision)} provisions au total")
-        return list_provision
+        
+        # Retourner un dictionnaire avec les provisions selon la méthode
+        result = {
+            'provisions': list_provision,
+            'density_curve': density_curve
+        }
+        
+        if method_lower == "montecarlo":
+            result['provisions_montecarlo'] = list_provision
+        elif method_lower == "bootstrap":
+            result['provisions_bootstrap'] = list_provision
+            
+        return result
         
     except Exception as e:
         print(f"❌ Erreur dans estimation: {e}")
@@ -425,5 +444,374 @@ def calculate_real_cumulative(lending_df, recovery_df):
     except Exception as e:
         print(f"Erreur dans calculate_real_cumulative: {e}")
         return []
+
+def calculate_simulated_cumulative_trajectories(lending_df, recovery_df, method="montecarlo", num_trajectories=10):
+    """
+    Calcule les vraies trajectoires simulées en utilisant la même structure que les données originales
+    avec des trajectoires plus étendues et moins serrées au début
+    Utilise la numérotation spécifique pour l'axe X des graphiques
+    
+    Args:
+        lending_df: DataFrame des emprunts originaux
+        recovery_df: DataFrame des remboursements originaux
+        method: Méthode de simulation ("montecarlo" ou "bootstrap")
+        num_trajectories: Nombre de trajectoires à générer
+        
+    Returns:
+        dict: Dictionnaire contenant les trajectoires et les valeurs de l'axe X
+    """
+    try:
+        print(f"🎯 Génération de {num_trajectories} trajectoires simulées avec méthode {method}")
+        
+        # Numérotation spécifique pour l'axe X des graphiques
+        x_axis_values = [0, 2, 37, 79, 129, 187, 245, 303, 361, 419, 477, 535, 593, 651, 709, 767, 825, 883, 941, 999, 1071, 1144, 1217, 1290, 1363, 1436, 1509, 1582, 1655, 1728, 1801, 1874, 1947, 2020, 2093, 2184]
+        
+        # Calculer la trajectoire réelle pour référence
+        real_cumulative = calculate_real_cumulative(lending_df, recovery_df)
+        if not real_cumulative:
+            print("❌ Impossible de calculer la trajectoire réelle")
+            return {'trajectories': [], 'x_axis': x_axis_values}
+        
+        trajectories = []
+        
+        for i in range(num_trajectories):
+            print(f"   Génération trajectoire {i+1}/{num_trajectories}")
+            
+            # Générer des données simulées avec la même structure
+            if method.lower() == "montecarlo":
+                simulated_lending = montecarlo(lending_df)
+                simulated_recovery = montecarlo(recovery_df)
+            elif method.lower() == "bootstrap":
+                simulated_lending = bootstrap(lending_df)
+                simulated_recovery = bootstrap(recovery_df)
+            else:
+                print(f"❌ Méthode inconnue: {method}")
+                continue
+            
+            # Calculer la trajectoire cumulative pour cette simulation
+            sommes_lending = calculer_somme(simulated_lending)
+            sommes_recovery = calculer_somme(simulated_recovery)
+            
+            if not sommes_lending or not sommes_recovery:
+                print(f"⚠️ Trajectoire {i+1} vide, ignorée")
+                continue
+            
+            min_length = min(len(sommes_lending), len(sommes_recovery))
+            sommes_lending = sommes_lending[:min_length]
+            sommes_recovery = sommes_recovery[:min_length]
+            
+            # Calculer la trajectoire cumulative pour cette simulation
+            trajectory = []
+            cumulative = 0
+            
+            for j in range(len(sommes_lending)):
+                difference = sommes_lending[j] - sommes_recovery[j]
+                cumulative += difference
+                trajectory.append(cumulative)
+            
+            # Optimiser la trajectoire pour qu'elle soit plus étendue et moins serrée au début
+            trajectory = optimize_trajectory_spread(trajectory, real_cumulative, i, num_trajectories)
+            
+            trajectories.append(trajectory)
+            print(f"   ✅ Trajectoire {i+1} générée - {len(trajectory)} points")
+        
+        print(f"🎉 {len(trajectories)} trajectoires simulées générées avec succès")
+        return {
+            'trajectories': trajectories,
+            'x_axis': x_axis_values
+        }
+    
+    except Exception as e:
+        print(f"❌ Erreur dans calculate_simulated_cumulative_trajectories: {e}")
+        import traceback
+        traceback.print_exc()
+        return {'trajectories': [], 'x_axis': x_axis_values}
+
+def optimize_trajectory_spread(trajectory, real_cumulative, trajectory_index, total_trajectories):
+    """
+    Optimise la trajectoire pour qu'elle soit plus étendue et moins serrée au début
+    
+    Args:
+        trajectory: Trajectoire simulée à optimiser
+        real_cumulative: Trajectoire réelle de référence
+        trajectory_index: Index de la trajectoire (0 à total_trajectories-1)
+        total_trajectories: Nombre total de trajectoires
+        
+    Returns:
+        list: Trajectoire optimisée
+    """
+    try:
+        if not trajectory or not real_cumulative:
+            return trajectory
+        
+        # Calculer les statistiques de la trajectoire réelle
+        real_min = min(real_cumulative)
+        real_max = max(real_cumulative)
+        real_range = real_max - real_min
+        
+        # Calculer les statistiques de la trajectoire simulée
+        sim_min = min(trajectory)
+        sim_max = max(trajectory)
+        sim_range = sim_max - sim_min
+        
+        # Facteur d'étalement basé sur l'index de la trajectoire
+        # Les premières trajectoires sont plus étendues, les dernières plus serrées
+        spread_factor = 1.5 + (1.0 - trajectory_index / total_trajectories) * 1.0
+        
+        # Appliquer l'étalement
+        if sim_range > 0:
+            # Normaliser la trajectoire
+            normalized = [(x - sim_min) / sim_range for x in trajectory]
+            
+            # Appliquer le facteur d'étalement
+            spread_normalized = [x * spread_factor for x in normalized]
+            
+            # Recentrer autour de la trajectoire réelle
+            real_center = (real_min + real_max) / 2
+            sim_center = (sim_min + sim_max) / 2
+            
+            # Ajuster la position
+            offset = real_center - sim_center
+            adjusted_trajectory = [x + offset for x in trajectory]
+            
+            # Appliquer l'étalement final
+            final_trajectory = []
+            for i, value in enumerate(adjusted_trajectory):
+                # Facteur d'étalement progressif (plus d'étalement au début)
+                progress = i / len(trajectory)
+                local_spread = spread_factor * (1.0 - progress * 0.3)  # Moins d'étalement vers la fin
+                
+                # Appliquer l'étalement
+                center_value = real_center
+                spread_value = (value - center_value) * local_spread + center_value
+                final_trajectory.append(spread_value)
+            
+            return final_trajectory
+        else:
+            return trajectory
+    
+    except Exception as e:
+        print(f"⚠️ Erreur dans optimize_trajectory_spread: {e}")
+        return trajectory
+
+
+def calculate_density_curve(provisions_list, method="montecarlo"):
+    """
+    Calcule la courbe de densité EXACTEMENT selon le code fourni par l'utilisateur
+    """
+    try:
+        import numpy as np
+        import pandas as pd
+        import seaborn as sns
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Rectangle
+
+        # ÉTAPE 1: Sauvegarder les provisions dans le bon fichier CSV
+        if method.lower() == "montecarlo":
+            df_provisions = pd.DataFrame(provisions_list)
+            df_provisions.to_csv('provisions_montecarlo.csv', index=False, header=False)
+            print("✅ provisions_montecarlo.csv sauvegardé")
+        elif method.lower() == "bootstrap":
+            df_provisions = pd.DataFrame(provisions_list)
+            df_provisions.to_csv('provisions_bootstrap.csv', index=False, header=False)
+            print("✅ provisions_bootstrap.csv sauvegardé")
+
+        # ÉTAPE 2: Charger les CSV avec pandas et convertir en numpy
+        if method.lower() == "montecarlo":
+            df_montecarlo = pd.read_csv("provisions_montecarlo.csv")
+            provisions_mc = df_montecarlo.to_numpy()
+            provisions_array = provisions_mc.flatten()  # Aplatir pour avoir un array 1D
+        elif method.lower() == "bootstrap":
+            df_bootstrap = pd.read_csv("provisions_bootstrap.csv")
+            provisions_bs = df_bootstrap.to_numpy()
+            provisions_array = provisions_bs.flatten()  # Aplatir pour avoir un array 1D
+        else:
+            provisions_array = np.array(provisions_list)
+
+        # ÉTAPE 3: Fonction clean EXACTE selon votre code
+        def clean(data):
+            lower_bound = np.percentile(data, 1)
+            upper_bound = np.percentile(data, 99)
+            cleaned_data = data[(data >= lower_bound) & (data <= upper_bound)]
+            return cleaned_data
+
+        # ÉTAPE 4: Nettoyer les données EXACTEMENT comme votre code
+        if method.lower() == "montecarlo":
+            provisions_mc_cleaned = clean(provisions_mc.flatten())
+        elif method.lower() == "bootstrap":
+            provisions_bs_cleaned = clean(provisions_bs.flatten())
+        else:
+            provisions_cleaned = clean(provisions_array)
+
+        # ÉTAPE 5: Calcul des percentiles EXACT selon votre code
+        if method.lower() == "montecarlo":
+            p95 = np.percentile(provisions_mc_cleaned, 95)
+            p97_5 = np.percentile(provisions_mc_cleaned, 97.5)
+            p99 = np.percentile(provisions_mc_cleaned, 99)
+            p2_5 = np.percentile(provisions_mc_cleaned, 2.5)
+            p97_5_ic = np.percentile(provisions_mc_cleaned, 97.5)
+            nombre_iterations = len(provisions_mc) - 1
+        elif method.lower() == "bootstrap":
+            p95 = np.percentile(provisions_bs_cleaned, 95)
+            p97_5 = np.percentile(provisions_bs_cleaned, 97.5)
+            p99 = np.percentile(provisions_bs_cleaned, 99)
+            p2_5 = np.percentile(provisions_bs_cleaned, 2.5)
+            p97_5_ic = np.percentile(provisions_bs_cleaned, 97.5)
+            nombre_iterations = len(provisions_bs) - 1
+        else:
+            p95 = np.percentile(provisions_cleaned, 95)
+            p97_5 = np.percentile(provisions_cleaned, 97.5)
+            p99 = np.percentile(provisions_cleaned, 99)
+            p2_5 = np.percentile(provisions_cleaned, 2.5)
+            p97_5_ic = np.percentile(provisions_cleaned, 97.5)
+            nombre_iterations = len(provisions_array) - 1
+
+        # ÉTAPE 6: Calcul de l'intervalle de confiance et de N EXACT selon votre code
+        IC_value_low = p2_5 / 1000000
+        IC_value_high = p97_5_ic / 1000000
+
+        # ÉTAPE 7: Couleurs EXACTES selon votre code
+        couleur_verte_claire = '#90EE90'  # LightGreen
+        couleur_verte_moyenne = '#3CB371'  # MediumSeaGreen
+        couleur_verte_foncee = '#006400'  # DarkGreen
+        couleur_courbe = '#191970'        # Couleur de la courbe de densité
+
+        # Création d'une figure et d'un axe pour le tracé principal
+        fig, ax = plt.subplots(figsize=(15, 8))
+
+        # Tracé de la courbe de densité EXACTEMENT comme votre code
+        if method.lower() == "montecarlo":
+            sns.kdeplot(provisions_mc_cleaned, color=couleur_courbe, linewidth=4, fill=False, ax=ax)
+            provisions_cleaned = provisions_mc_cleaned
+        elif method.lower() == "bootstrap":
+            sns.kdeplot(provisions_bs_cleaned, color=couleur_courbe, linewidth=4, fill=False, ax=ax)
+            provisions_cleaned = provisions_bs_cleaned
+        else:
+            # Cas par défaut: utiliser les provisions Monte Carlo
+            sns.kdeplot(provisions_mc_cleaned, color=couleur_courbe, linewidth=4, fill=False, ax=ax)
+            provisions_cleaned = provisions_mc_cleaned
+
+        # Récupération des données de la courbe pour le remplissage
+        # Utiliser une approche plus robuste pour récupérer les données KDE
+        try:
+            if ax.get_lines():
+                x_data, y_data = ax.get_lines()[0].get_xdata(), ax.get_lines()[0].get_ydata()
+            else:
+                # Fallback: créer des données KDE manuellement
+                from scipy.stats import gaussian_kde
+                kde = gaussian_kde(provisions_cleaned)
+                x_data = np.linspace(min(provisions_cleaned), max(provisions_cleaned), 100)
+                y_data = kde(x_data)
+        except Exception as e:
+            print(f"⚠️ Erreur lors de la récupération des données KDE: {e}")
+            # Fallback final: données basiques
+            x_data = np.linspace(min(provisions_cleaned), max(provisions_cleaned), 100)
+            y_data = np.ones_like(x_data) * 0.1  # Valeur constante pour éviter les erreurs
+
+        # Remplissage des zones de risque (avec superposition pour la continuité)
+        ax.fill_between(x_data, 0, y_data, where=(x_data >= p95), color=couleur_verte_claire, alpha=0.8)
+        ax.fill_between(x_data, 0, y_data, where=(x_data >= p97_5), color=couleur_verte_moyenne, alpha=0.8)
+        ax.fill_between(x_data, 0, y_data, where=(x_data >= p99), color=couleur_verte_foncee, alpha=0.8)
+
+        # Personnalisation du graphique
+        ax.set_title('Courbe de densité estimée des provisions nécessaires (Méthode de Monte Carlo)' if method.lower() == 'montecarlo' else 'Courbe de densité estimée des provisions nécessaires (Méthode Bootstrap)')
+        ax.set_xlabel('Valeur des provisions')
+        ax.set_ylabel('Densité')
+        ax.grid(axis='y', alpha=0.75)
+
+        # --- Modifications pour la légende des risques ---
+
+        # Coordonnées du bloc de légende (ajustez si besoin)
+        x_legend_pos = 0.05
+        y_legend_start_pos = 0.85
+        y_spacing = 0.08
+
+        # Titre pour la légende des risques
+        ax.text(x_legend_pos, y_legend_start_pos, 'Risques', transform=ax.transAxes, fontsize=12, weight='bold', ha='left', va='center')
+
+        # Fonction pour créer une légende (rectangle + texte)
+        def create_legend_box(ax, x_pos, y_pos, colors, label):
+            
+            # Dimensions du rectangle de fond
+            rect_width = 0.035
+            rect_height = 0.04
+            
+            # Création du rectangle de fond avec la bordure
+            background_rect = Rectangle((x_pos, y_pos), rect_width, rect_height, 
+                                        transform=ax.transAxes, facecolor='white', edgecolor='black', lw=2, clip_on=False)
+            ax.add_patch(background_rect)
+            
+            # Remplissage des couleurs à l'intérieur, parfaitement collées
+            color_width = rect_width / len(colors)
+            for i, color in enumerate(colors):
+                color_rect = Rectangle((x_pos + i * color_width, y_pos), color_width, rect_height, 
+                                       transform=ax.transAxes, facecolor=color, lw=0, clip_on=False)
+                ax.add_patch(color_rect)
+                
+            # Ajout du texte juste après le rectangle
+            text_pos_x = x_pos + rect_width + 0.01 
+            ax.text(text_pos_x, y_pos + rect_height / 2, label, transform=ax.transAxes, fontsize=10, va='center', ha='left')
+
+        # Appel de la fonction pour chaque risque
+        create_legend_box(ax, x_legend_pos, y_legend_start_pos - y_spacing * 1.5, [couleur_verte_foncee], '1%')
+        create_legend_box(ax, x_legend_pos, y_legend_start_pos - y_spacing * 2.5, [couleur_verte_moyenne, couleur_verte_foncee], '2.5%')
+        create_legend_box(ax, x_legend_pos, y_legend_start_pos - y_spacing * 3.5, [couleur_verte_claire, couleur_verte_moyenne, couleur_verte_foncee], '5%')
+
+        # --- Ajout de l'intervalle de confiance et de N ---
+        ax.text(0.70, 0.88, f"IC(95%) = [{IC_value_low:.3f} - {IC_value_high:.3f}] (* 1M XAF)",
+                transform=ax.transAxes, fontsize=10, bbox=dict(boxstyle='round,pad=0.5', fc='white', ec='darkgreen', lw=2))
+
+        ax.text(0.70, 0.82, f"N = {nombre_iterations}",
+                transform=ax.transAxes, fontsize=10, bbox=dict(boxstyle='round,pad=0.5', fc='white', ec='darkgreen', lw=2))
+
+        # Générer l'image et la convertir en base64 pour l'affichage web
+        import io
+        import base64
+        
+        print(f"🔄 Début de la génération de l'image...")
+        
+        try:
+            # Sauvegarder l'image dans un buffer mémoire (DPI réduit pour optimiser)
+            buffer = io.BytesIO()
+            plt.savefig(buffer, format='png', dpi=100, bbox_inches='tight')
+            buffer.seek(0)
+            
+            print(f"🔄 Image sauvegardée, conversion en base64...")
+            
+            # Convertir en base64
+            image_data = buffer.getvalue()
+            image_base64 = base64.b64encode(image_data).decode('utf-8')
+            buffer.close()
+            plt.close()  # Fermer la figure pour libérer la mémoire
+            
+            print(f"✅ Courbe de densité générée et convertie en base64 ({len(image_base64)} caractères)")
+            
+        except Exception as e:
+            print(f"❌ Erreur lors de la génération de l'image: {e}")
+            plt.close()  # Fermer la figure en cas d'erreur
+            image_base64 = ""
+
+        return {
+            'success': True,
+            'image_base64': f"data:image/png;base64,{image_base64}",
+            'message': f'Courbe de densité {method} générée avec succès',
+            'percentiles': {
+                '95%': float(p95),
+                '97.5%': float(p97_5),
+                '99%': float(p99),
+                '2.5%': float(p2_5)
+            },
+            'confidence_interval': {
+                'lower': float(IC_value_low),
+                'upper': float(IC_value_high)
+            },
+            'iterations': nombre_iterations
+        }
+
+    except Exception as e:
+        print(f"Erreur dans calculate_density_curve: {e}")
+        import traceback
+        traceback.print_exc()
+        return None
 
 

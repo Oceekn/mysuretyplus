@@ -45,8 +45,8 @@ const Register = () => {
       const result = await register(values.username, values.email, values.password);
       
       if (result.success) {
-        message.success('Inscription réussie ! Vous êtes maintenant connecté.');
-        navigate('/dashboard');
+        message.success('Inscription réussie ! Veuillez vous connecter.');
+        navigate('/login');
       } else {
         message.error(result.error);
       }

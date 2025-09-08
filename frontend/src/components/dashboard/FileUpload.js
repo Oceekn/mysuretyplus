@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Upload, Card, Alert, Button, Space, Typography, Row, Col } from 'antd';
 import { InboxOutlined, FileTextOutlined, BarChartOutlined } from '@ant-design/icons';
 import styled from 'styled-components';
@@ -78,7 +78,7 @@ const FileUpload = ({ onFilesUploaded }) => {
   const [recoveryFile, setRecoveryFile] = useState(null);
   const [uploadStatus, setUploadStatus] = useState({});
 
-  const handleFileUpload = async (file, fileType) => {
+  const handleFileUpload = useCallback(async (file, fileType) => {
     try {
       const content = await readCSVFile(file);
       const isValid = validateCSVStructure(content, fileType);
@@ -89,17 +89,19 @@ const FileUpload = ({ onFilesUploaded }) => {
           [fileType]: { status: 'success', message: 'Fichier valide' }
         }));
         
+        const fileObject = { file, content };
+        
         if (fileType === 'lending') {
-          setLendingFile({ file, content });
+          setLendingFile(fileObject);
         } else {
-          setRecoveryFile({ file, content });
+          setRecoveryFile(fileObject);
         }
         
         // Notifier le parent si les deux fichiers sont prêts
         if ((fileType === 'lending' && recoveryFile) || (fileType === 'recovery' && lendingFile)) {
           onFilesUploaded({
-            lending: fileType === 'lending' ? { file, content } : lendingFile,
-            recovery: fileType === 'recovery' ? { file, content } : recoveryFile
+            lending: fileType === 'lending' ? fileObject : lendingFile,
+            recovery: fileType === 'recovery' ? fileObject : recoveryFile
           });
         }
       } else {
@@ -114,7 +116,7 @@ const FileUpload = ({ onFilesUploaded }) => {
         [fileType]: { status: 'error', message: 'Erreur lors de la lecture du fichier' }
       }));
     }
-  };
+  }, [lendingFile, recoveryFile, onFilesUploaded]);
 
   const readCSVFile = (file) => {
     return new Promise((resolve, reject) => {
@@ -187,22 +189,6 @@ const FileUpload = ({ onFilesUploaded }) => {
           <FileTextOutlined /> Upload des Fichiers CSV
         </Title>
 
-        <FormatInfo>
-          <Alert
-            message="Format Requis"
-            description={
-              <div>
-                <p><strong>Fichier des Emprunts (Lending) :</strong></p>
-                <code>ref_date;interval;50;100;200;250;500;1000;1500;2000;2500;5000</code>
-                <br /><br />
-                <p><strong>Fichier des Remboursements (Recovery) :</strong></p>
-                <code>SDATE;INTERVAL;5;34;50;61;90;100;125;173;200;215;235;250;300;435;500;600;870;1000;1080;1350;1500;1624;1917;2000;2096;2390;2500;3000;4001;5000</code>
-              </div>
-            }
-            type="info"
-            showIcon
-          />
-        </FormatInfo>
 
         <Row gutter={[16, 16]}>
           {/* Fichier des Emprunts */}
@@ -217,7 +203,6 @@ const FileUpload = ({ onFilesUploaded }) => {
                   <div>
                     <UploadIcon>📄</UploadIcon>
                     <p><strong>{lendingFile.file.name}</strong></p>
-                    <p style={{ wordBreak: 'break-all', fontSize: '12px' }}>Format : ref_date;interval;50;100;200;250;500;1000;1500;2000;2500;5000</p>
                     <Space>
                       <Button type="primary" onClick={() => removeFile('lending')}>
                         Remplacer
@@ -230,7 +215,6 @@ const FileUpload = ({ onFilesUploaded }) => {
                       <InboxOutlined />
                     </UploadIcon>
                     <p>Cliquez ou glissez le fichier CSV des emprunts</p>
-                    <p style={{ wordBreak: 'break-all', fontSize: '12px' }}>Format : ref_date;interval;50;100;200;250;500;1000;1500;2000;2500;5000</p>
                   </Dragger>
                 )}
                 
@@ -258,7 +242,6 @@ const FileUpload = ({ onFilesUploaded }) => {
                   <div>
                     <UploadIcon>📄</UploadIcon>
                     <p><strong>{recoveryFile.file.name}</strong></p>
-                    <p style={{ wordBreak: 'break-all', fontSize: '12px' }}>Format : SDATE;INTERVAL;5;34;50;61;90;100;125;173;200;215;235;250;300;435;500;600;870;1000;1080;1350;1500;1624;1917;2000;2096;2390;2500;3000;4001;5000</p>
                     <Space>
                       <Button type="primary" onClick={() => removeFile('recovery')}>
                         Remplacer
@@ -271,7 +254,6 @@ const FileUpload = ({ onFilesUploaded }) => {
                       <InboxOutlined />
                     </UploadIcon>
                     <p>Cliquez ou glissez le fichier CSV des remboursements</p>
-                    <p style={{ wordBreak: 'break-all', fontSize: '12px' }}>Format : SDATE;INTERVAL;5;34;50;61;90;100;125;173;200;215;235;250;300;435;500;600;870;1000;1080;1350;1500;1624;1917;2000;2096;2390;2500;3000;4001;5000</p>
                   </Dragger>
                 )}
                 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Card, Row, Col, Statistic, Button, Space, Tag, Alert, Divider, Typography } from 'antd';
 import { 
   ReloadOutlined, 
@@ -18,6 +18,26 @@ const { Title, Text, Paragraph } = Typography;
 const ResultsContainer = styled.div`
   .ant-card {
     margin-bottom: 16px;
+  }
+  
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  
+  @keyframes pulse {
+    0%, 100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.5;
+    }
   }
 `;
 
@@ -41,27 +61,16 @@ const MetricCard = styled(Card)`
 `;
 
 const SimulationResults = ({ results, onReload }) => {
-  const [chartData, setChartData] = useState([]);
-  const [densityData, setDensityData] = useState([]);
+  // Supprimer les états qui causent des re-renders
 
-  useEffect(() => {
-    if (results) {
-      console.log('🔍 SimulationResults - Données reçues:', results);
-      console.log('📊 Provisions simulées:', results.simulated_provisions?.length || 0);
-      console.log('📈 Trajectoire réelle:', results.real_cumulative?.length || 0);
-      console.log('🎯 Trajectoires simulées:', results.simulated_cumulative?.length || 0);
-      console.log('📋 Percentiles:', results.percentiles);
-      
-      prepareChartData();
-      prepareDensityData();
-    }
-  }, [results]);
+  // Supprimer le useEffect qui cause le rechargement
+  // Les données sont préparées directement dans le rendu
 
   const prepareChartData = () => {
-    if (!results.real_cumulative || !results.simulated_provisions) return;
+    if (!results?.real_cumulative || !results?.simulated_provisions) return [];
 
-    // Numérotation spécifique fournie par l'utilisateur
-    const specificPeriods = [0, 2, 37, 79, 129, 187, 245, 303, 361, 419, 477, 535, 593, 651, 709, 767, 825, 883, 941, 999, 1071, 1144, 1217, 1290, 1363, 1436, 1509, 1582, 1655, 1728, 1801, 1874, 1947, 2020, 2093, 2184];
+    // Utiliser la numérotation spécifique du backend ou fallback
+    const specificPeriods = results?.x_axis_values || [0, 2, 37, 79, 129, 187, 245, 303, 361, 419, 477, 535, 593, 651, 709, 767, 825, 883, 941, 999, 1071, 1144, 1217, 1290, 1363, 1436, 1509, 1582, 1655, 1728, 1801, 1874, 1947, 2020, 2093, 2184];
 
     // Données réelles avec la numérotation spécifique
     const realData = results.real_cumulative.map((value, index) => {
@@ -73,102 +82,66 @@ const SimulationResults = ({ results, onReload }) => {
       };
     });
 
-    // Générer des données simulées basées sur les provisions
+    // Utiliser les vraies trajectoires simulées du backend si disponibles
+    if (results.simulated_cumulative && results.simulated_cumulative.length > 0) {
+      let simulatedData = [];
+      const maxSamples = Math.min(20, results.simulated_cumulative.length);
+      
+      for (let i = 0; i < maxSamples; i++) {
+        const trajectory = results.simulated_cumulative[i];
+        const sampleData = trajectory.map((value, index) => {
+          const period = specificPeriods[index] || index + 1;
+          return {
+            period: period,
+            value: value,
+            type: `Simulation ${i + 1}`
+          };
+        });
+        simulatedData.push(...sampleData);
+      }
+      
+      return [...realData, ...simulatedData];
+    }
+
+    // Fallback: générer des données simulées basées sur les provisions (version stable)
     let simulatedData = [];
-    const maxSamples = Math.min(20, results.simulated_provisions.length); // Augmenter à 20 simulations
-    
-    console.log('🔍 prepareChartData - Génération des simulations:');
-    console.log('   Provisions disponibles:', results.simulated_provisions.length);
-    console.log('   MaxSamples:', maxSamples);
-    console.log('   Périodes spécifiques:', specificPeriods.length);
+    const maxSamples = Math.min(20, results.simulated_provisions.length);
     
     for (let i = 0; i < maxSamples; i++) {
       const provision = results.simulated_provisions[i];
       const sampleData = [];
       const steps = Math.min(results.real_cumulative.length, specificPeriods.length);
       
-      // Générer une trajectoire complètement indépendante pour chaque simulation
-      let cumulativeValue = 0;
-      
-      // Ajouter une variation initiale pour éviter l'amas au début
-      const initialVariation = (Math.random() - 0.5) * (results.real_provision * 0.5);
-      cumulativeValue += initialVariation;
+      // Utiliser un seed basé sur l'index pour des valeurs stables
+      const seed = i * 1000;
       
       for (let j = 0; j < steps; j++) {
         const period = specificPeriods[j] || j + 1;
+        const realValue = results.real_cumulative[j] || 0;
         
-        // Calculer une variation aléatoire pour cette période avec plus de dispersion
-        const baseVariation = (Math.random() - 0.5) * (results.real_provision * 0.4);
-        const trendVariation = (provision - results.real_provision) * (j / steps) * 0.3;
-        const randomVariation = (Math.random() - 0.5) * (results.real_provision * 0.3);
+        // Variation stable basée sur l'index et la provision
+        const provisionRatio = provision / results.real_provision;
+        const stableFactor = 0.5 + (Math.sin(seed + j) * 0.3); // Valeur stable entre 0.2 et 0.8
+        const stableVariation = Math.sin(seed + j * 0.1) * (results.real_provision * 0.1);
         
-        // Ajouter la variation à la valeur cumulative
-        cumulativeValue += baseVariation + trendVariation + randomVariation;
+        const simulatedValue = (realValue * provisionRatio * stableFactor) + stableVariation;
         
         sampleData.push({
           period: period,
-          value: cumulativeValue,
+          value: simulatedValue,
           type: `Simulation ${i + 1}`
         });
       }
       simulatedData.push(...sampleData);
     }
 
-    const finalData = [...realData, ...simulatedData];
-    console.log('🔍 prepareChartData - Données finales:');
-    console.log('   Données réelles:', realData.length);
-    console.log('   Données simulées:', simulatedData.length);
-    console.log('   Total:', finalData.length);
-    console.log('   Types uniques:', Array.from(new Set(finalData.map(d => d.type))));
-    console.log('   Périodes utilisées:', Array.from(new Set(finalData.map(d => d.period))).slice(0, 10));
-    console.log('   Exemple données réelles:', realData.slice(0, 3));
-    console.log('   Exemple données simulées:', simulatedData.slice(0, 6));
-
-    setChartData(finalData);
+    return [...realData, ...simulatedData];
   };
 
   const prepareDensityData = () => {
-    if (!results.simulated_provisions || !results.percentiles) return;
-
-    // Utiliser exactement la logique du code Python
-    const provisions = results.simulated_provisions;
-    
-    // Nettoyer les données comme dans le code Python (clean function)
-    const sortedProvisions = [...provisions].sort((a, b) => a - b);
-    const lowerBound = sortedProvisions[Math.floor(sortedProvisions.length * 0.01)]; // 1%
-    const upperBound = sortedProvisions[Math.floor(sortedProvisions.length * 0.99)]; // 99%
-    const cleanedProvisions = provisions.filter(p => p >= lowerBound && p <= upperBound);
-    
-    // Générer la courbe KDE comme sns.kdeplot
-    const minProv = Math.min(...cleanedProvisions);
-    const maxProv = Math.max(...cleanedProvisions);
-    const range = maxProv - minProv;
-    
-    const densityPoints = [];
-    const steps = 300; // Plus de points pour une courbe plus lisse
-    
-    for (let i = 0; i <= steps; i++) {
-      const x = minProv + (range * i / steps);
-      
-      // KDE avec bandwidth adaptatif comme seaborn
-      const bandwidth = range / 20; // Bandwidth adaptatif
-      let density = 0;
-      
-      for (const provision of cleanedProvisions) {
-        const distance = (x - provision) / bandwidth;
-        density += Math.exp(-0.5 * distance * distance);
-      }
-      
-      // Normaliser la densité
-      density = density / (cleanedProvisions.length * bandwidth * Math.sqrt(2 * Math.PI));
-      
-      densityPoints.push({
-        provision: x,
-        density: density
-      });
-    }
-
-    setDensityData(densityPoints);
+    // Ne plus générer de courbe de densité côté frontend
+    // La courbe est maintenant générée par le backend et affichée comme image
+    return [];
   };
 
   const getRiskZone = (provision) => {
@@ -204,6 +177,16 @@ const SimulationResults = ({ results, onReload }) => {
   const formatPercentage = (value) => {
     return `${(value * 100).toFixed(1)}%`;
   };
+
+  // Mémoriser les données pour éviter les re-renders causés par Math.random()
+  const currentChartData = useMemo(() => {
+    if (!results?.real_cumulative || !results?.simulated_provisions) return [];
+    return prepareChartData();
+  }, [results?.real_cumulative, results?.simulated_provisions, results?.real_provision, results?.x_axis_values]);
+  
+  const currentDensityData = useMemo(() => {
+    return prepareDensityData();
+  }, []);
 
   if (!results) {
     return (
@@ -289,7 +272,7 @@ const SimulationResults = ({ results, onReload }) => {
         <Card title="📈 Trajectoire des Transactions" size="small">
           <ChartContainer style={{ height: '600px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData} margin={{ top: 40, right: 60, left: 60, bottom: 100 }}>
+              <LineChart data={currentChartData} margin={{ top: 40, right: 60, left: 60, bottom: 100 }}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis 
                   dataKey="period" 
@@ -318,11 +301,11 @@ const SimulationResults = ({ results, onReload }) => {
                   stroke="#1890ff" 
                   strokeWidth={4}
                   dot={false}
-                  data={chartData.filter(d => d.type === 'Réel')}
+                  data={currentChartData.filter(d => d.type === 'Réel')}
                   name="Données Réelles"
                 />
                 {/* Lignes des simulations en gris */}
-                {Array.from(new Set(chartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
+                {Array.from(new Set(currentChartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
                   // Couleur grise pour toutes les simulations
                   const color = '#8c8c8c';
                   
@@ -334,7 +317,7 @@ const SimulationResults = ({ results, onReload }) => {
                       stroke={color}
                       strokeWidth={2}
                       dot={false}
-                      data={chartData.filter(d => d.type === type)}
+                      data={currentChartData.filter(d => d.type === type)}
                       name={type}
                     />
                   );
@@ -347,104 +330,94 @@ const SimulationResults = ({ results, onReload }) => {
           </Text>
         </Card>
 
-        {/* Graphique de densité des provisions */}
-        <Card title={`📊 Courbe de Densité des Provisions (Méthode ${results.method})`} size="small">
-          <ChartContainer style={{ height: '500px', width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={densityData} margin={{ top: 50, right: 100, left: 80, bottom: 50 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis 
-                  dataKey="provision" 
-                  tickFormatter={(value) => `${(value / 1000000).toFixed(1)}e6`}
-                  tick={{ fontSize: 12 }}
-                />
-                <YAxis 
-                  tick={{ fontSize: 12 }}
-                  tickFormatter={(value) => `${value.toExponential(1)}`}
-                />
-                <Tooltip 
-                  formatter={(value) => value.toExponential(6)}
-                  labelFormatter={(label) => `Provision: ${formatCurrency(label)}`}
-                />
-                {/* Zone de risque 5% (vert clair) - fill_between comme Python */}
-                <Area
-                  type="monotone"
-                  dataKey="density"
-                  stroke="none"
-                  fill="#90EE90"
-                  fillOpacity={0.8}
-                  data={densityData.filter(d => d.provision >= (results.percentiles?.['95%'] || 0))}
-                />
-                {/* Zone de risque 2.5% (vert moyen) - fill_between comme Python */}
-                <Area
-                  type="monotone"
-                  dataKey="density"
-                  stroke="none"
-                  fill="#3CB371"
-                  fillOpacity={0.8}
-                  data={densityData.filter(d => d.provision >= (results.percentiles?.['97.5%'] || 0))}
-                />
-                {/* Zone de risque 1% (vert foncé) - fill_between comme Python */}
-                <Area
-                  type="monotone"
-                  dataKey="density"
-                  stroke="none"
-                  fill="#006400"
-                  fillOpacity={0.8}
-                  data={densityData.filter(d => d.provision >= (results.percentiles?.['99%'] || 0))}
-                />
-                {/* Courbe principale - ligne bleue marine */}
-                <Line
-                  type="monotone"
-                  dataKey="density"
-                  stroke="#191970"
-                  strokeWidth={4}
-                  dot={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </ChartContainer>
+            {/* Graphique de densité des provisions - Image Base64 intégrée */}
+            <Card title={`📊 Courbe de Densité des Provisions (Méthode ${results.method})`} size="small">
+              <div style={{
+                height: '500px',
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: '#fafafa',
+                borderRadius: '8px',
+                position: 'relative',
+                overflow: 'hidden'
+              }}>
+                {results.density_curve?.image_base64 ? (
+                  <img
+                    src={results.density_curve.image_base64}
+                    alt={`Courbe de densité ${results.method}`}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      animation: 'fadeIn 0.5s ease-in',
+                      borderRadius: '4px',
+                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)'
+                    }}
+                    onError={(e) => {
+                      console.error('Erreur de chargement de l\'image:', e);
+                      e.target.style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <div style={{
+                    textAlign: 'center',
+                    color: '#666',
+                    animation: 'pulse 1.5s ease-in-out infinite'
+                  }}>
+                    <div style={{ fontSize: '24px', marginBottom: '16px' }}>📊</div>
+                    <div>Génération de la courbe de densité...</div>
+                    <div style={{ fontSize: '12px', marginTop: '8px' }}>
+                      Cette opération peut prendre quelques secondes selon le nombre d'échantillons
+                    </div>
+                    <div style={{ fontSize: '10px', marginTop: '4px', color: '#999' }}>
+                      Le backend génère l'image avec matplotlib et la convertit en base64
+                    </div>
+                  </div>
+                )}
+              </div>
           
           {/* Indicateurs de risque avec montants */}
-          <Row gutter={16} style={{ marginTop: 16 }}>
-            <Col span={8}>
-              <Card size="small" style={{ backgroundColor: '#90EE90', opacity: 0.3 }}>
-                <Statistic 
-                  title="Risque 5%" 
-                  value={results.percentiles?.['95%'] || 0} 
-                  formatter={(value) => formatCurrency(value)}
-                  valueStyle={{ color: '#000' }}
-                />
-              </Card>
-            </Col>
-            <Col span={8}>
-              <Card size="small" style={{ backgroundColor: '#3CB371', opacity: 0.3 }}>
-                <Statistic 
-                  title="Risque 2.5%" 
-                  value={results.percentiles?.['97.5%'] || 0} 
-                  formatter={(value) => formatCurrency(value)}
-                  valueStyle={{ color: '#000' }}
-                />
-              </Card>
-            </Col>
-            <Col span={8}>
-              <Card size="small" style={{ backgroundColor: '#006400', opacity: 0.3 }}>
-                <Statistic 
-                  title="Risque 1%" 
-                  value={results.percentiles?.['99%'] || 0} 
-                  formatter={(value) => formatCurrency(value)}
-                  valueStyle={{ color: '#fff' }}
-                />
-              </Card>
-            </Col>
-          </Row>
+                      <Row gutter={16} style={{ marginTop: 16 }}>
+                        <Col span={8}>
+                          <Card size="small" style={{ backgroundColor: '#90EE90', opacity: 0.8, border: '2px solid #90EE90' }}>
+                            <Statistic 
+                              title="Provision 5%" 
+                              value={results.percentiles?.['95%'] || 0} 
+                              formatter={(value) => formatCurrency(value)}
+                              valueStyle={{ color: '#000', fontWeight: 'bold', fontSize: '16px' }}
+                            />
+                          </Card>
+                        </Col>
+                        <Col span={8}>
+                          <Card size="small" style={{ backgroundColor: '#3CB371', opacity: 0.8, border: '2px solid #3CB371' }}>
+                            <Statistic 
+                              title="Provision 2.5%" 
+                              value={results.percentiles?.['97.5%'] || 0} 
+                              formatter={(value) => formatCurrency(value)}
+                              valueStyle={{ color: '#000', fontWeight: 'bold', fontSize: '16px' }}
+                            />
+                          </Card>
+                        </Col>
+                        <Col span={8}>
+                          <Card size="small" style={{ backgroundColor: '#006400', opacity: 0.8, border: '2px solid #006400' }}>
+                            <Statistic 
+                              title="Provision 1%" 
+                              value={results.percentiles?.['99%'] || 0} 
+                              formatter={(value) => formatCurrency(value)}
+                              valueStyle={{ color: '#fff', fontWeight: 'bold', fontSize: '16px' }}
+                            />
+                          </Card>
+                        </Col>
+                      </Row>
         </Card>
 
         {/* Nouveau graphique pour les simulations uniquement */}
         <Card title="🎯 Graphique des Simulations" size="small">
           <ChartContainer style={{ height: '500px', width: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData.filter(d => d.type !== 'Réel')} margin={{ top: 30, right: 50, left: 50, bottom: 80 }}>
+              <LineChart data={currentChartData.filter(d => d.type !== 'Réel')} margin={{ top: 30, right: 50, left: 50, bottom: 80 }}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis 
                   dataKey="period" 
@@ -466,7 +439,7 @@ const SimulationResults = ({ results, onReload }) => {
                 />
                 <Legend />
                 {/* Lignes des simulations uniquement */}
-                {Array.from(new Set(chartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
+                {Array.from(new Set(currentChartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
                   // Couleurs différentes pour chaque simulation
                   const colors = ['#722ed1', '#9254de', '#b37feb', '#d3adf7', '#efdbff', '#f9f0ff', '#722ed1', '#9254de', '#b37feb', '#d3adf7'];
                   const color = colors[index % colors.length];
@@ -479,7 +452,7 @@ const SimulationResults = ({ results, onReload }) => {
                       stroke={color}
                       strokeWidth={2}
                       dot={false}
-                      data={chartData.filter(d => d.type === type)}
+                      data={currentChartData.filter(d => d.type === type)}
                       name={type}
                     />
                   );

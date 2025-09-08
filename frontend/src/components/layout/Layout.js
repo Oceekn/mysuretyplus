@@ -8,8 +8,7 @@ import {
   BarChartOutlined,
   UserOutlined,
   LogoutOutlined,
-  SettingOutlined,
-  SafetyOutlined
+  SettingOutlined
 } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import styled from 'styled-components';
@@ -36,14 +35,44 @@ const StyledHeader = styled(Header)`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  position: sticky;
+  top: 0;
   z-index: 1000;
+  width: 100%;
 `;
 
 const StyledSider = styled(Sider)`
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 999;
+  
   .ant-layout-sider-children {
     display: flex;
     flex-direction: column;
+    height: 100vh;
   }
+`;
+
+const FixedLogo = styled.div`
+  position: sticky;
+  top: 0;
+  z-index: 1001;
+  background: #1890ff;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 18px;
+  font-weight: bold;
+  flex-shrink: 0;
+`;
+
+const ScrollableMenu = styled.div`
+  flex: 1;
+  overflow-y: auto;
+  padding-top: 0;
 `;
 
 const Logo = styled.div`
@@ -187,24 +216,25 @@ const Layout = ({ children }) => {
   return (
     <StyledLayout>
       <StyledSider trigger={null} collapsible collapsed={collapsed}>
-        <Logo>
+        <FixedLogo>
           {collapsed ? (
-            <SafetyOutlined style={{ fontSize: '24px' }} />
+            <span>M</span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <SafetyOutlined style={{ fontSize: '24px' }} />
               <span>My Surety +</span>
             </div>
           )}
-        </Logo>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[activeView]}
-          items={menuItems}
-          onClick={handleMenuClick}
-          style={{ flex: 1 }}
-        />
+        </FixedLogo>
+        <ScrollableMenu>
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[activeView]}
+            items={menuItems}
+            onClick={handleMenuClick}
+            style={{ border: 'none' }}
+          />
+        </ScrollableMenu>
       </StyledSider>
       
       <AntLayout>
@@ -220,9 +250,15 @@ const Layout = ({ children }) => {
                 height: 64,
               }}
             />
-            <Title level={4} style={{ margin: 0 }}>
-              My Surety +
-            </Title>
+            <img 
+              src="/images/epsilon-ai-logo.jpg" 
+              alt="EPSILON AI" 
+              style={{ 
+                height: '40px', 
+                width: 'auto',
+                objectFit: 'contain'
+              }} 
+            />
           </Space>
           
           <Space>
@@ -246,7 +282,7 @@ const Layout = ({ children }) => {
       
       <ScrollingText>
         <div className="scrolling-content">
-          Une intelligence qui pour un instant donné, connaîtrait toutes les forces dont la nature est animée, et la situation respective des êtres qui la composent, si d'ailleurs elle était assez vaste pour soumettre ces données à l'analyse, embrasserait dans la même formule, les mouvements des plus grands corps de l'univers et ceux du plus léger atome: rien ne serait incertain pour elle, et l'avenir comme le passé serait présent à ses yeux.
+          Une intelligence qui pour un instant donné, connaîtrait toutes les forces dont la nature est animée, et la situation respective des êtres qui la composent, si d'ailleurs elle était assez vaste pour soumettre ces données à l'analyse, embrasserait dans la même formule, les mouvements des plus grands corps de l'univers et ceux du plus léger atome: rien ne serait incertain pour elle, et l'avenir comme le passé serait présent à ses yeux. - Pierre - Simon LAPLACE
         </div>
       </ScrollingText>
     </StyledLayout>

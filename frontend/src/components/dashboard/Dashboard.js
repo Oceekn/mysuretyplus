@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Layout, Card, Row, Col, message, Spin, Alert, Button, Space, Progress, Divider } from 'antd';
 import { ReloadOutlined, PlayCircleOutlined, BarChartOutlined, DownloadOutlined, HistoryOutlined } from '@ant-design/icons';
 import styled, { keyframes } from 'styled-components';
@@ -45,7 +45,6 @@ const DashboardHeader = styled.div`
 const DashboardTitle = styled.h1`
   color: #1890ff;
   margin-bottom: 8px;
-  animation: ${pulse} 2s infinite;
 `;
 
 const DashboardSubtitle = styled.p`
@@ -98,6 +97,7 @@ const Dashboard = () => {
   const [error, setError] = useState(null);
   const [progress, setProgress] = useState(0);
   const [simulationStep, setSimulationStep] = useState('');
+  const monitoringRef = useRef(null); // Référence pour le monitoring
 
   // Configuration axios avec token d'authentification
   useEffect(() => {
@@ -107,7 +107,20 @@ const Dashboard = () => {
     }
   }, []);
 
-  const handleFilesUploaded = (files) => {
+
+  // Nettoyage du monitoring lors du démontage du composant
+  useEffect(() => {
+    return () => {
+      // Nettoyer les timeouts et arrêter le monitoring
+      if (monitoringRef.current && typeof monitoringRef.current === 'function') {
+        monitoringRef.current();
+        monitoringRef.current = null;
+      }
+      // Nettoyage du composant
+    };
+  }, []);
+
+  const handleFilesUploaded = useCallback((files) => {
     if (files && files.lending && files.recovery) {
       setLendingFile(files.lending);
       setRecoveryFile(files.recovery);
@@ -119,14 +132,75 @@ const Dashboard = () => {
       setError(null);
       setProgress(0);
     }
+  }, []);
+
+  const fetchSimulationResults = async (simulationId) => {
+    try {
+      console.log('🔄 Récupération des résultats pour simulation:', simulationId);
+      const response = await axios.get(`/api/simulations/${simulationId}/results/`);
+      console.log('✅ Résultats reçus:', response.data);
+      setSimulationResults(response.data);
+      message.success('Simulation terminée ! Résultats disponibles.');
+    } catch (error) {
+      console.error('❌ Erreur lors de la récupération des résultats:', error);
+      console.error('❌ Détails de l\'erreur:', error.response?.data);
+      setError(`Erreur lors de la récupération des résultats: ${error.response?.data?.detail || error.message}`);
+    }
   };
 
-  const handleSimulationStarted = async (simulation) => {
-    console.log('🔍 Dashboard - Simulation reçue:', simulation);
-    console.log('🔍 Dashboard - ID de simulation:', simulation.id);
+  const monitorSimulationStatus = async (simulationId) => {
+    let isMonitoring = true; // Flag pour arrêter le monitoring
     
+    const checkStatus = async () => {
+      if (!isMonitoring) return; // Arrêter si le flag est false
+      
+      try {
+        const response = await axios.get(`/api/simulations/${simulationId}/status/`);
+        const status = response.data.status;
+        
+        if (status === 'completed') {
+          isMonitoring = false; // Arrêter le monitoring
+          setProgress(100);
+          setSimulationStep('Simulation terminée !');
+          // Récupérer les résultats complets
+          await fetchSimulationResults(simulationId);
+          setLoading(false);
+        } else if (status === 'failed') {
+          isMonitoring = false; // Arrêter le monitoring
+          setError('La simulation a échoué');
+          setLoading(false);
+          setProgress(0);
+        } else if (status === 'running') {
+          // Progression stable sans Math.random()
+          setProgress(prev => {
+            const increment = 5; // Incrément fixe
+            const newProgress = Math.min(prev + increment, 85);
+            return newProgress;
+          });
+          setSimulationStep('Calcul en cours...');
+          // Continuer à surveiller seulement si toujours en cours
+          if (isMonitoring) {
+            setTimeout(checkStatus, 5000); // Augmenter l'intervalle à 5 secondes
+          }
+        }
+      } catch (error) {
+        console.error('Erreur lors de la vérification du statut:', error);
+        if (isMonitoring) {
+          setTimeout(checkStatus, 5000);
+        }
+      }
+    };
+
+    checkStatus();
+    
+    // Retourner une fonction pour arrêter le monitoring
+    return () => {
+      isMonitoring = false;
+    };
+  };
+
+  const handleSimulationStarted = useCallback(async (simulation) => {
     if (!simulation.id) {
-      console.error('❌ Dashboard - ID de simulation manquant!');
       setError('Erreur: ID de simulation manquant');
       return;
     }
@@ -138,54 +212,11 @@ const Dashboard = () => {
     setSimulationStep('Initialisation...');
     
     // Commencer à surveiller le statut de la simulation
-    monitorSimulationStatus(simulation.id);
-  };
+    const stopMonitoring = monitorSimulationStatus(simulation.id);
+    monitoringRef.current = stopMonitoring;
+  }, []);
 
-  const monitorSimulationStatus = async (simulationId) => {
-    const checkStatus = async () => {
-      try {
-        const response = await axios.get(`/api/simulations/${simulationId}/status/`);
-        const status = response.data.status;
-        
-        if (status === 'completed') {
-          setProgress(100);
-          setSimulationStep('Simulation terminée !');
-          // Récupérer les résultats complets
-          await fetchSimulationResults(simulationId);
-          setLoading(false);
-        } else if (status === 'failed') {
-          setError('La simulation a échoué');
-          setLoading(false);
-          setProgress(0);
-        } else if (status === 'running') {
-          // Simuler une progression
-          const newProgress = Math.min(progress + Math.random() * 15, 90);
-          setProgress(newProgress);
-          setSimulationStep('Calcul en cours...');
-          // Continuer à surveiller
-          setTimeout(checkStatus, 2000);
-        }
-      } catch (error) {
-        console.error('Erreur lors de la vérification du statut:', error);
-        setTimeout(checkStatus, 5000);
-      }
-    };
-
-    checkStatus();
-  };
-
-  const fetchSimulationResults = async (simulationId) => {
-    try {
-      const response = await axios.get(`/api/simulations/${simulationId}/results/`);
-      setSimulationResults(response.data);
-      message.success('Simulation terminée ! Résultats disponibles.');
-    } catch (error) {
-      console.error('Erreur lors de la récupération des résultats:', error);
-      setError('Erreur lors de la récupération des résultats');
-    }
-  };
-
-  const handleReloadSimulation = async () => {
+  const handleReloadSimulation = useCallback(async () => {
     if (!currentSimulation) return;
     
     try {
@@ -211,23 +242,23 @@ const Dashboard = () => {
       setCurrentSimulation(newSimulation);
       
       // Surveiller le nouveau statut
-      monitorSimulationStatus(newSimulation.id);
+      const stopMonitoring = monitorSimulationStatus(newSimulation.id);
+      monitoringRef.current = stopMonitoring;
       
     } catch (error) {
-      console.error('Erreur lors du relancement:', error);
       setError('Erreur lors du relancement de la simulation');
       setLoading(false);
     }
-  };
+  }, [currentSimulation, lendingFile, recoveryFile]);
 
-  const handleClearResults = () => {
+  const handleClearResults = useCallback(() => {
     setCurrentSimulation(null);
     setSimulationResults(null);
     setError(null);
     setLoading(false);
     setProgress(0);
     setSimulationStep('');
-  };
+  }, []);
 
   const getDashboardStatus = () => {
     if (error) {
@@ -256,7 +287,7 @@ const Dashboard = () => {
                 {simulationStep}
               </div>
               <Progress 
-                percent={progress} 
+                percent={Math.round(progress)} 
                 status="active" 
                 strokeColor={{
                   '0%': '#108ee9',
@@ -324,7 +355,7 @@ const Dashboard = () => {
       <Content>
         <DashboardContainer>
           <DashboardHeader>
-            <DashboardTitle>📊 Dashboard d'Analyse de Risque de Crédit</DashboardTitle>
+            <DashboardTitle>📊 Tableau de Bord d'Analyse de Risque de Crédit</DashboardTitle>
             <DashboardSubtitle>
               Simulation Monte Carlo et Bootstrap pour le calcul des provisions
             </DashboardSubtitle>

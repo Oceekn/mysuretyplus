@@ -120,6 +120,7 @@ class Simulation(models.Model):
         else:
             self.real_cumulative = None
     
+    
     def get_percentiles_dict(self):
         """Récupère le dictionnaire des percentiles"""
         if not self.percentiles:

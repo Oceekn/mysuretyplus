@@ -191,31 +191,72 @@ const SimulationHistory = () => {
 
   const exportToCSV = (simulation) => {
     try {
-      const csvContent = `Méthode,Échantillons,Alpha,Provision Réelle,Provision 5%,Provision 95%,IC Inférieur,IC Supérieur
-${getMethodText(simulation.method)},${simulation.num_samples},${simulation.alpha},${simulation.real_provision || 'N/A'},${simulation.percentiles?.['5%'] || 'N/A'},${simulation.percentiles?.['95%'] || 'N/A'},${simulation.confidence_interval?.lower || 'N/A'},${simulation.confidence_interval?.upper || 'N/A'}`;
+      // Export CSV pour simulation
+      message.info('Début de l\'export CSV...');
       
+      if (!simulation) {
+        message.error('Aucune simulation sélectionnée');
+        return;
+      }
+      
+      // Vérifier que la simulation a des données
+      if (!simulation.id) {
+        message.error('Données de simulation invalides');
+        return;
+      }
+      
+      // Créer le contenu CSV
+      const csvContent = `Méthode,Échantillons,Alpha,Provision Réelle,Provision 5%,Provision 95%,IC Inférieur,IC Supérieur
+${getMethodText(simulation.method)},${simulation.num_samples || 'N/A'},${simulation.alpha || 'N/A'},${simulation.real_provision || 'N/A'},${simulation.percentiles?.['5%'] || 'N/A'},${simulation.percentiles?.['95%'] || 'N/A'},${simulation.confidence_interval?.lower || 'N/A'},${simulation.confidence_interval?.upper || 'N/A'}`;
+      
+      // Contenu CSV généré
+      
+      // Créer et télécharger le fichier
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `simulation_${simulation.id}_${simulation.method}.csv`;
+      link.href = url;
+      link.download = `simulation_${simulation.id}_${simulation.method || 'unknown'}.csv`;
+      
+      // Lien de téléchargement créé
+      
+      // Ajouter le lien au DOM, cliquer, puis le retirer
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+      
+      // Nettoyer l'URL après téléchargement
+      setTimeout(() => URL.revokeObjectURL(url), 100);
       
       message.success('Export CSV réussi');
     } catch (error) {
       console.error('Erreur lors de l\'export CSV:', error);
-      message.error('Erreur lors de l\'export CSV');
+      message.error('Erreur lors de l\'export CSV: ' + error.message);
     }
   };
 
   const exportToExcel = (simulation) => {
     try {
+      // Export Excel pour simulation
+      
+      if (!simulation) {
+        message.error('Aucune simulation sélectionnée');
+        return;
+      }
+      
+      // Vérifier que la simulation a des données
+      if (!simulation.id) {
+        message.error('Données de simulation invalides');
+        return;
+      }
+      
       // Créer un fichier Excel simple avec les données de la simulation
       const data = [
         ['Méthode', 'Échantillons', 'Alpha', 'Provision Réelle', 'Provision 5%', 'Provision 95%', 'IC Inférieur', 'IC Supérieur'],
         [
           getMethodText(simulation.method),
-          simulation.num_samples,
-          simulation.alpha,
+          simulation.num_samples || 'N/A',
+          simulation.alpha || 'N/A',
           simulation.real_provision || 'N/A',
           simulation.percentiles?.['5%'] || 'N/A',
           simulation.percentiles?.['95%'] || 'N/A',
@@ -227,14 +268,23 @@ ${getMethodText(simulation.method)},${simulation.num_samples},${simulation.alpha
       // Convertir en CSV pour l'instant (Excel peut ouvrir les CSV)
       const csvContent = data.map(row => row.join(',')).join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `simulation_${simulation.id}_${simulation.method}.xlsx`;
+      link.href = url;
+      link.download = `simulation_${simulation.id}_${simulation.method || 'unknown'}.xlsx`;
+      
+      // Ajouter le lien au DOM, cliquer, puis le retirer
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+      
+      // Nettoyer l'URL après téléchargement
+      setTimeout(() => URL.revokeObjectURL(url), 100);
       
       message.success('Export Excel réussi');
     } catch (error) {
-      message.error('Erreur lors de l\'export Excel');
+      console.error('Erreur lors de l\'export Excel:', error);
+      message.error('Erreur lors de l\'export Excel: ' + error.message);
     }
   };
 
@@ -406,6 +456,19 @@ Données Simulées: ${simulation.simulated_provisions?.length || 0} valeurs
             loading={loading}
           >
             Actualiser
+          </Button>
+          <Button 
+            icon={<DownloadOutlined />} 
+            onClick={() => {
+              if (simulations.length > 0) {
+                exportToCSV(simulations[0]);
+              } else {
+                message.warning('Aucune simulation à exporter');
+              }
+            }}
+            type="primary"
+          >
+            Test Export
           </Button>
         </div>
       </div>

@@ -317,7 +317,7 @@ const MethodComparison = ({ lendingFile, recoveryFile }) => {
 
             {monteCarloStatus === 'running' && (
               <Progress 
-                percent={monteCarloProgress} 
+                percent={Math.round(monteCarloProgress)} 
                 status="active" 
                 strokeColor={{
                   '0%': '#667eea',
@@ -384,7 +384,7 @@ const MethodComparison = ({ lendingFile, recoveryFile }) => {
 
             {bootstrapStatus === 'running' && (
               <Progress 
-                percent={bootstrapProgress} 
+                percent={Math.round(bootstrapProgress)} 
                 status="active" 
                 strokeColor={{
                   '0%': '#f093fb',

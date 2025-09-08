@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Form, Input, Button, Card, Typography, Alert, message, Space } from 'antd';
-import { LockOutlined, EyeInvisibleOutlined, EyeTwoTone, CheckCircleOutlined } from '@ant-design/icons';
+import { LockOutlined, EyeInvisibleOutlined, EyeTwoTone, CheckCircleOutlined, MailOutlined } from '@ant-design/icons';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import styled from 'styled-components';
 import axios from 'axios';
@@ -115,7 +115,8 @@ const ResetPassword = () => {
     try {
       const response = await axios.post('/api/users/reset-password/', {
         token: token,
-        new_password: values.newPassword
+        new_password: values.newPassword,
+        email: values.email
       });
       
       if (response.status === 200) {
@@ -226,6 +227,21 @@ const ResetPassword = () => {
           onFinish={onFinish}
           layout="vertical"
         >
+          <Form.Item
+            name="email"
+            label="Adresse Email"
+            rules={[
+              { required: true, message: 'Veuillez entrer votre adresse email' },
+              { type: 'email', message: 'Veuillez entrer une adresse email valide' }
+            ]}
+          >
+            <Input
+              prefix={<MailOutlined />}
+              placeholder="votre@email.com"
+              size="large"
+            />
+          </Form.Item>
+          
           <Form.Item
             name="newPassword"
             label="Nouveau Mot de Passe"

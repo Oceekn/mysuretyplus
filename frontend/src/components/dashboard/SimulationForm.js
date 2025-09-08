@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Form, InputNumber, Radio, Button, Card, message, Progress, Alert, Space, Tag } from 'antd';
 import { PlayCircleOutlined, ReloadOutlined, CheckCircleOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import styled from 'styled-components';
@@ -25,6 +25,8 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
   const [currentSimulation, setCurrentSimulation] = useState(null);
   const [simulationStatus, setSimulationStatus] = useState(null);
   const [progress, setProgress] = useState(0);
+  const onSimulationStartedRef = useRef(onSimulationStarted);
+  const monitoringRef = useRef(null);
 
   // Configuration par défaut
   const defaultValues = {
@@ -36,6 +38,23 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
   useEffect(() => {
     form.setFieldsValue(defaultValues);
   }, [form]);
+
+  // Mettre à jour la référence du callback
+  useEffect(() => {
+    onSimulationStartedRef.current = onSimulationStarted;
+  }, [onSimulationStarted]);
+
+  // Nettoyage du monitoring lors du démontage du composant
+  useEffect(() => {
+    return () => {
+      // Nettoyer les timeouts et arrêter le monitoring
+      if (monitoringRef.current && typeof monitoringRef.current === 'function') {
+        monitoringRef.current();
+        monitoringRef.current = null;
+      }
+      // Nettoyage du composant
+    };
+  }, []);
 
   // Vérifier si les fichiers sont prêts
   const filesReady = lendingFile && recoveryFile;
@@ -69,8 +88,11 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
       });
 
       const simulation = response.data;
-      console.log('🔍 SimulationForm - Réponse du backend:', simulation);
-      console.log('🔍 SimulationForm - ID de simulation:', simulation.id);
+      
+      if (!simulation || !simulation.id) {
+        message.error('Erreur: Simulation non créée correctement');
+        return;
+      }
       
       setCurrentSimulation(simulation);
       setSimulationStatus('pending');
@@ -78,21 +100,15 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
       message.success('Simulation lancée avec succès !');
       
       // Notifier le parent
-      if (onSimulationStarted) {
-        onSimulationStarted(simulation);
+      if (onSimulationStartedRef.current) {
+        onSimulationStartedRef.current(simulation);
       }
 
       // Commencer le monitoring du statut
-      if (simulation.id) {
-        monitorSimulationStatus(simulation.id);
-      } else {
-        console.error('❌ SimulationForm - ID de simulation manquant!');
-        message.error('Erreur: ID de simulation manquant');
-      }
+      const stopMonitoring = monitorSimulationStatus(simulation.id);
+      monitoringRef.current = stopMonitoring;
 
     } catch (error) {
-      console.error('Erreur lors du lancement de la simulation:', error);
-      
       if (error.response?.data?.error) {
         message.error(`Erreur: ${error.response.data.error}`);
       } else if (error.response?.status === 401) {
@@ -105,8 +121,12 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
     }
   };
 
-  const monitorSimulationStatus = async (simulationId) => {
+  const monitorSimulationStatus = useCallback(async (simulationId) => {
+    let isMonitoring = true; // Flag pour arrêter le monitoring
+    
     const checkStatus = async () => {
+      if (!isMonitoring) return; // Arrêter si le flag est false
+      
       try {
         const response = await axios.get(`/api/simulations/${simulationId}/status/`, {
           headers: {
@@ -118,28 +138,41 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
         setSimulationStatus(status);
 
         if (status === 'running') {
-          // Simuler une progression
-          setProgress(prev => Math.min(prev + Math.random() * 10, 90));
-          setTimeout(checkStatus, 2000); // Vérifier toutes les 2 secondes
+          // Progression stable sans Math.random()
+          setProgress(prev => {
+            const increment = 5; // Incrément fixe
+            return Math.min(prev + increment, 90);
+          });
+          if (isMonitoring) {
+            setTimeout(checkStatus, 3000); // Augmenter l'intervalle à 3 secondes
+          }
         } else if (status === 'completed') {
+          isMonitoring = false; // Arrêter le monitoring
           setProgress(100);
           message.success('Simulation terminée avec succès !');
           // Notifier le parent que la simulation est terminée
-          if (onSimulationStarted) {
-            onSimulationStarted({ ...currentSimulation, status: 'completed' });
+          if (onSimulationStartedRef.current) {
+            onSimulationStartedRef.current({ ...currentSimulation, status: 'completed' });
           }
         } else if (status === 'failed') {
+          isMonitoring = false; // Arrêter le monitoring
           message.error('La simulation a échoué');
           setProgress(0);
         }
       } catch (error) {
-        console.error('Erreur lors de la vérification du statut:', error);
-        setTimeout(checkStatus, 5000); // Réessayer dans 5 secondes
+        if (isMonitoring) {
+          setTimeout(checkStatus, 5000); // Réessayer dans 5 secondes
+        }
       }
     };
 
     checkStatus();
-  };
+    
+    // Retourner une fonction pour arrêter le monitoring
+    return () => {
+      isMonitoring = false;
+    };
+  }, [currentSimulation]);
 
   const getStatusDisplay = () => {
     if (!currentSimulation) return null;
@@ -197,7 +230,7 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
     return (
       <div style={{ marginBottom: '16px' }}>
         <Progress 
-          percent={progress} 
+          percent={Math.round(progress)} 
           status={simulationStatus === 'running' ? 'active' : 'normal'}
           strokeColor={{
             '0%': '#108ee9',
@@ -236,14 +269,14 @@ const SimulationForm = ({ lendingFile, recoveryFile, onSimulationStarted }) => {
         >
           <Form.Item
             name="method"
-            label="Méthode de Simulation"
+            label="Méthodes Computationnelles"
             rules={[{ required: true, message: 'Veuillez sélectionner une méthode' }]}
           >
             <Radio.Group>
               <Radio.Button value="montecarlo">
                 <Space>
                   🎲 Monte Carlo
-                  <Tag color="blue">Poisson</Tag>
+                  <Tag color="blue">Simulation</Tag>
                 </Space>
               </Radio.Button>
               <Radio.Button value="bootstrap">

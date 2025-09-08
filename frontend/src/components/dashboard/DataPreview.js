@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, Table, Typography, Space, Tag, Alert, Button } from 'antd';
 import { EyeOutlined, FileTextOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import styled from 'styled-components';
@@ -26,45 +26,56 @@ const DataPreview = ({ lendingFile, recoveryFile }) => {
   const [showPreview, setShowPreview] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const loadDataPreview = useCallback(async () => {
+    if (!lendingFile || !recoveryFile) return;
+    
+    setLoading(true);
+    
+    try {
+      // Lire les vrais fichiers CSV uploadés
+      const lendingText = await lendingFile.file.text();
+      const recoveryText = await recoveryFile.file.text();
+      
+      // Parser les données CSV avec limitation pour éviter la surcharge
+      const parseCSV = (csvText, maxRows = 20) => {
+        const lines = csvText.trim().split('\n');
+        const headers = lines[0].split(';');
+        const data = [];
+        
+        // Limiter le nombre de lignes pour éviter la surcharge
+        const maxLines = Math.min(lines.length, maxRows + 1);
+        
+        for (let i = 1; i < maxLines; i++) {
+          const values = lines[i].split(';');
+          const row = {};
+          headers.forEach((header, index) => {
+            row[header.trim()] = values[index] ? values[index].trim() : '';
+          });
+          data.push(row);
+        }
+        
+        return data;
+      };
+      
+      const lendingData = parseCSV(lendingText);
+      const recoveryData = parseCSV(recoveryText);
+      
+      setLendingData(lendingData);
+      setRecoveryData(recoveryData);
+    } catch (error) {
+      // En cas d'erreur, afficher un message d'erreur
+      setLendingData([]);
+      setRecoveryData([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [lendingFile, recoveryFile]);
+
   useEffect(() => {
     if (lendingFile && recoveryFile && showPreview) {
       loadDataPreview();
     }
-  }, [lendingFile, recoveryFile, showPreview]);
-
-  const loadDataPreview = async () => {
-    setLoading(true);
-    
-    try {
-      // Simuler la lecture des fichiers CSV
-      // En réalité, ceci serait géré par le backend
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      // Données d'exemple basées sur le format attendu
-      const sampleLending = [
-        { ref_date: '2024-01-01', INTERVAL: '09:00', '50': 5, '100': 3, '200': 2, '500': 1, '1000': 0, '2000': 0, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '10:00', '50': 8, '100': 4, '200': 3, '500': 2, '1000': 1, '2000': 0, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '11:00', '50': 12, '100': 6, '200': 4, '500': 3, '1000': 2, '2000': 1, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '12:00', '50': 15, '100': 8, '200': 5, '500': 4, '1000': 3, '2000': 2, '5000': 1 },
-        { ref_date: '2024-01-01', INTERVAL: '13:00', '50': 18, '100': 10, '200': 7, '500': 5, '1000': 4, '2000': 3, '5000': 2 },
-      ];
-
-      const sampleRecovery = [
-        { ref_date: '2024-01-01', INTERVAL: '09:00', '50': 2, '100': 1, '200': 1, '500': 0, '1000': 0, '2000': 0, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '10:00', '50': 4, '100': 2, '200': 1, '500': 1, '1000': 0, '2000': 0, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '11:00', '50': 6, '100': 3, '200': 2, '500': 1, '1000': 1, '2000': 0, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '12:00', '50': 8, '100': 4, '200': 3, '500': 2, '1000': 1, '2000': 1, '5000': 0 },
-        { ref_date: '2024-01-01', INTERVAL: '13:00', '50': 10, '100': 5, '200': 4, '500': 3, '1000': 2, '2000': 1, '5000': 1 },
-      ];
-
-      setLendingData(sampleLending);
-      setRecoveryData(sampleRecovery);
-    } catch (error) {
-      console.error('Erreur lors du chargement des données:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [lendingFile, recoveryFile, showPreview, loadDataPreview]);
 
   const getLendingColumns = () => {
     if (!lendingData.length) return [];
@@ -187,9 +198,19 @@ const DataPreview = ({ lendingFile, recoveryFile }) => {
     >
       {showPreview && (
         <PreviewContainer>
+          {loading && (
+            <Alert
+              message="Chargement en cours..."
+              description="Lecture des fichiers CSV, veuillez patienter..."
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+            />
+          )}
+          
           <Alert
-            message="Format des données"
-            description="Les colonnes numériques représentent le nombre de transactions par dénomination (50, 100, 200, 500, 1000, 2000, 5000 XAF)"
+            message="Aperçu des données"
+            description="Affichage des 20 premières lignes pour éviter la surcharge. Les colonnes numériques représentent le nombre de transactions par dénomination (50, 100, 200, 500, 1000, 2000, 5000 XAF)"
             type="info"
             showIcon
             icon={<InfoCircleOutlined />}

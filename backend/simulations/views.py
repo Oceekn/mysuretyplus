@@ -1,4 +1,5 @@
 import threading
+import time
 import json
 from django.shortcuts import render
 from rest_framework import status, generics
@@ -20,7 +21,9 @@ from .calculations import (
     calculate_risk_metrics, 
     get_provision_for_risk_level, 
     get_risk_level_for_provision,
-    calculate_real_cumulative
+    calculate_real_cumulative,
+    calculate_simulated_cumulative_trajectories,
+    calculate_density_curve
 )
 
 class SimulationListCreateView(generics.ListCreateAPIView):
@@ -52,9 +55,22 @@ class SimulationListCreateView(generics.ListCreateAPIView):
             simulation.status = 'failed'
             simulation.save()
             raise e
+    
+    def create(self, request, *args, **kwargs):
+        """Override create pour retourner la simulation créée"""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        
+        # Retourner la simulation créée avec l'ID
+        simulation = Simulation.objects.get(id=serializer.instance.id)
+        response_serializer = SimulationSerializer(simulation)
+        
+        print(f"🔍 SimulationListCreateView - Retour de la simulation {simulation.id}")
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
     def _run_simulation_background(self, simulation):
-        """Lance la simulation en arrière-plan"""
+        """Lance la simulation en arrière-plan avec une meilleure gestion des erreurs"""
         def run_simulation():
             try:
                 print(f"🔍 Début de la simulation {simulation.id}")
@@ -72,7 +88,7 @@ class SimulationListCreateView(generics.ListCreateAPIView):
                 
                 # Lancer l'estimation avec la nouvelle logique
                 print(f"🚀 Lancement de l'estimation - Méthode: {simulation.method}, Échantillons: {simulation.num_samples}")
-                provisions_list = estimation(
+                estimation_result = estimation(
                     lending_df=lending_df,
                     recovery_df=recovery_df,
                     alpha=simulation.alpha,
@@ -80,10 +96,11 @@ class SimulationListCreateView(generics.ListCreateAPIView):
                     method=simulation.method
                 )
                 
-                print(f"✅ Estimation terminée - {len(provisions_list)} provisions calculées")
-                
-                if not provisions_list:
+                if not estimation_result or 'provisions' not in estimation_result:
                     raise Exception("Aucun résultat de simulation")
+                
+                provisions_list = estimation_result['provisions']
+                print(f"✅ Estimation terminée - {len(provisions_list)} provisions calculées")
                 
                 # Calculer la provision réelle (premier élément)
                 real_provision = provisions_list[0]
@@ -99,6 +116,10 @@ class SimulationListCreateView(generics.ListCreateAPIView):
                 # Calculer la trajectoire cumulative réelle
                 real_cumulative = calculate_real_cumulative(lending_df, recovery_df)
                 print(f"📈 Trajectoire réelle calculée - {len(real_cumulative)} points")
+                
+                # Générer la courbe de densité selon le code utilisateur
+                density_result = calculate_density_curve(simulated_provisions, simulation.method)
+                print(f"📊 Courbe de densité générée: {density_result['success'] if density_result else 'Erreur'}")
                 
                 # Sauvegarder les résultats
                 simulation.real_provision = real_provision
@@ -118,10 +139,17 @@ class SimulationListCreateView(generics.ListCreateAPIView):
                 simulation.status = 'failed'
                 simulation.save()
         
-        # Lancer dans un thread séparé
-        thread = threading.Thread(target=run_simulation)
+        # Lancer dans un thread séparé avec une meilleure gestion
+        thread = threading.Thread(target=run_simulation, name=f"Simulation-{simulation.id}")
         thread.daemon = True
         thread.start()
+        
+        # Attendre un peu pour vérifier que le thread démarre correctement
+        time.sleep(0.1)
+        if not thread.is_alive():
+            print(f"⚠️ Le thread de simulation {simulation.id} n'a pas démarré correctement")
+            simulation.status = 'failed'
+            simulation.save()
 
 class SimulationDetailView(generics.RetrieveAPIView):
     queryset = Simulation.objects.all()
@@ -145,10 +173,15 @@ class SimulationResultsView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Simulation.objects.filter(user=self.request.user)
+        return Simulation.objects.all()
 
     def retrieve(self, request, *args, **kwargs):
-        simulation = self.get_object()
+        # Filtrer par utilisateur dans retrieve
+        simulation_id = kwargs.get('pk')
+        try:
+            simulation = Simulation.objects.get(id=simulation_id, user=request.user)
+        except Simulation.DoesNotExist:
+            return Response({'error': 'Simulation non trouvée'}, status=status.HTTP_404_NOT_FOUND)
         
         print(f"🔍 SimulationResultsView - Simulation {simulation.id}")
         print(f"   Status: {simulation.status}")
@@ -175,30 +208,27 @@ class SimulationResultsView(generics.RetrieveAPIView):
         print(f"   Percentiles: {len(percentiles)} clés")
         print(f"   Intervalle de confiance: {len(confidence_interval)} clés")
         
-        # Générer des données simulées pour l'affichage (premiers échantillons)
-        simulated_cumulative_data = []
-        if simulated_provisions and len(simulated_provisions) > 0:
-            # Pour la démonstration, générer quelques trajectoires simulées
-            num_samples_to_show = min(10, len(simulated_provisions))
-            for i in range(num_samples_to_show):
-                # Générer une trajectoire simulée basée sur la provision
-                provision_value = simulated_provisions[i]
-                trajectory = []
-                cumulative = 0
-                
-                # Utiliser la même longueur que la trajectoire réelle
-                for j in range(len(real_cumulative)):
-                    # Générer une trajectoire plus réaliste
-                    progress = j / len(real_cumulative)
-                    # Variation autour de la trajectoire réelle avec la provision comme guide
-                    base_value = real_cumulative[j] if j < len(real_cumulative) else 0
-                    variation = (provision_value - real_cumulative[-1]) * progress * (0.8 + 0.4 * (i / num_samples_to_show))
-                    cumulative = base_value + variation
-                    trajectory.append(cumulative)
-                
-                simulated_cumulative_data.append(trajectory)
+        # Générer les vraies trajectoires simulées avec la même structure que les données originales
+        simulated_data = calculate_simulated_cumulative_trajectories(
+            lending_df=lending_df,
+            recovery_df=recovery_df,
+            method=simulation.method,
+            num_trajectories=min(10, len(simulated_provisions))  # Limiter à 10 pour l'affichage
+        )
         
-        print(f"🎯 Trajectoires simulées générées: {len(simulated_cumulative_data)}")
+        simulated_cumulative_data = simulated_data.get('trajectories', [])
+        x_axis_values = simulated_data.get('x_axis', [])
+        
+        print(f"🎯 Vraies trajectoires simulées générées: {len(simulated_cumulative_data)}")
+        print(f"📊 Valeurs de l'axe X: {len(x_axis_values)} points")
+        if simulated_cumulative_data:
+            print(f"   Longueur de la première trajectoire: {len(simulated_cumulative_data[0])}")
+            print(f"   Longueur de la trajectoire réelle: {len(real_cumulative)}")
+        
+        # Générer la courbe de densité
+        print(f"🎨 Génération de la courbe de densité...")
+        density_result = calculate_density_curve(simulated_provisions, simulation.method)
+        print(f"📊 Courbe de densité générée: {density_result['success'] if density_result else 'Erreur'}")
         
         response_data = {
             'id': simulation.id,
@@ -207,10 +237,15 @@ class SimulationResultsView(generics.RetrieveAPIView):
             'alpha': simulation.alpha,
             'real_provision': simulation.real_provision,
             'real_cumulative': real_cumulative,
-            'simulated_provisions': simulated_provisions[:100],  # Limiter pour l'affichage
+            'simulated_provisions': simulated_provisions,  # Garder toutes les provisions
             'simulated_cumulative': simulated_cumulative_data,
+            'x_axis_values': x_axis_values,  # Valeurs spécifiques pour l'axe X des graphiques
             'percentiles': percentiles,
             'confidence_interval': confidence_interval,
+            'density_curve': {
+                'image_base64': density_result.get('image_base64', '') if density_result else '',
+                'success': density_result.get('success', False) if density_result else False
+            },
             'status': simulation.status,
             'created_at': simulation.created_at,
             'completed_at': simulation.completed_at
@@ -220,6 +255,8 @@ class SimulationResultsView(generics.RetrieveAPIView):
         print(f"   ID: {response_data['id']}")
         print(f"   Méthode: {response_data['method']}")
         print(f"   Provisions simulées: {len(response_data['simulated_provisions'])}")
+        print(f"   Courbe de densité: {'Oui' if response_data['density_curve']['image_base64'] else 'Non'}")
+        print(f"   Taille image base64: {len(response_data['density_curve']['image_base64']) if response_data['density_curve']['image_base64'] else 0} caractères")
         print(f"   Trajectoires simulées: {len(response_data['simulated_cumulative'])}")
         
         return Response(response_data)
