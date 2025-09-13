@@ -135,7 +135,7 @@ const FileUpload = ({ onFilesUploaded }) => {
     
     if (fileType === 'lending') {
       // Colonnes exactes pour lending: ref_date, interval, 50, 100, 200, 250, 500, 1000, 1500, 2000, 2500, 5000
-      const requiredColumns = ['ref_date', 'interval', '50', '100', '200', '250', '500', '1000', '1500', '2000', '2500', '5000'];
+      const requiredColumns = ['ref_date', 'INTERVAL', '50', '100', '200', '250', '500', '1000', '1500', '2000', '2500', '5000'];
       return requiredColumns.every(col => headers.includes(col));
     } else if (fileType === 'recovery') {
       // Colonnes exactes pour recovery: SDATE, INTERVAL, 5, 34, 50, 61, 90, 100, 125, 173, 200, 215, 235, 250, 300, 435, 500, 600, 870, 1000, 1080, 1350, 1500, 1624, 1917, 2000, 2096, 2390, 2500, 3000, 4001, 5000

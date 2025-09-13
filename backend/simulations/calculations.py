@@ -17,35 +17,32 @@ def calculer_somme(df):
         list: Liste des sommes calculées pour chaque ligne
     """
     try:
+        """
+        Calcule la somme pondérée des transactions en multipliant chaque cellule par l'en-tête de sa colonne
+        """
         sommes = []
-        
-        # Colonnes à exclure selon les spécifications exactes
         colonnes_a_exclure = ['ref_date', 'interval', 'SDATE', 'INTERVAL', 'SUM_CENTS_PRINCIPAL']
-        
-        # Identifier les colonnes numériques (montants)
         colonnes_numeriques = []
+        
         for col in df.columns:
             if col not in colonnes_a_exclure:
                 try:
-                    float(col)  # Vérifier si c'est un nombre
+                    float(col)
                     colonnes_numeriques.append(col)
                 except ValueError:
-                    continue  # Ignorer les colonnes non numériques
+                    continue
         
-        # Sélectionner seulement les colonnes numériques
         df_a_calculer = df[colonnes_numeriques]
         
-        # Calculer la somme pour chaque ligne
-        for index, ligne in df_a_calculer.iterrows():
+        for index, ligne in df_a_calculer.iterrows(): 
             somme_ligne_actuelle = 0
-            for nom_colonne, valeur_cellule in ligne.items():
+            for nom_colonne, valeur_cellule in ligne.items():            
                 try:
-                    valeur_entete = float(nom_colonne)  # Montant (50, 100, 200, etc.)
-                    valeur_numerique_cellule = float(valeur_cellule)  # Quantité
+                    valeur_entete = float(nom_colonne)
+                    valeur_numerique_cellule = float(valeur_cellule)
                     somme_ligne_actuelle += valeur_entete * valeur_numerique_cellule
                 except (ValueError, TypeError):
-                    continue  # Ignorer les valeurs non numériques
-            
+                    continue
             sommes.append(somme_ligne_actuelle)
         
         return sommes
@@ -89,7 +86,7 @@ def provision(df_lending, df_recovery):
         print(f"Erreur dans provision: {e}")
         return 0
 
-def montecarlo(df: pd.DataFrame) -> pd.DataFrame:
+def montecarlo_ameliore(df: pd.DataFrame) -> pd.DataFrame:
     """
     Rééchantillonnage Monte Carlo avec distribution de Poisson
     
@@ -100,57 +97,37 @@ def montecarlo(df: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: DataFrame rééchantillonné
     """
     try:
-        n_row = df.shape[0]
-        n_col = df.shape[1]
+        # Copie de la structure du DataFrame original
+        data_final = df.copy()
         
-        # Gérer les deux cas possibles pour les colonnes de date/interval
-        if 'ref_date' in df.columns and 'interval' in df.columns:
-            data_index = df.iloc[:, :2]  # ref_date, interval
-            interval_col = 'interval'
-        elif 'SDATE' in df.columns and 'INTERVAL' in df.columns:
-            data_index = df.iloc[:, :2]  # SDATE, INTERVAL
-            interval_col = 'INTERVAL'
-        else:
-            # Fallback: prendre les 2 premières colonnes
-            data_index = df.iloc[:, :2]
-            interval_col = df.columns[1] if len(df.columns) > 1 else df.columns[0]
+        # Identifier les colonnes numériques (montants)
+        date_col = 'ref_date' if 'ref_date' in df.columns else 'SDATE'
+        colonnes_numeriques = [col for col in df.columns if col not in [date_col, 'INTERVAL']]
         
-        data_value = np.zeros((n_row, n_col - 2))
+        # Groupement par date pour préserver la structure temporelle
+        dates_uniques = df[date_col].unique()
         
-        # Obtenir les intervalles uniques
-        intervals = df[interval_col].unique()
-        intervals.sort()
-        
-        for i in intervals:
-            temp = df[df[interval_col] == i]
-            temp = temp.iloc[:, 2:]  # Exclure les colonnes de date/interval
+        for date in dates_uniques:
+            # Filtrer les données pour cette date
+            mask = df[date_col] == date
+            temp = df[mask].copy()
             
-            # Corriger le calcul des indices pour éviter les débordements
-            interval_index = list(intervals).index(i)
-            lines = [interval_index + n * len(intervals) for n in range(temp.shape[0])]
-            
-            for j in range(temp.shape[1]):
-                items = temp.iloc[:, j]
+            # Pour chaque colonne numérique, simuler en préservant la tendance temporelle
+            for col in colonnes_numeriques:
+                # Obtenir les valeurs originales pour cette colonne et cette date
+                valeurs_originales = temp[col].values
                 
-                # Calculer lambda pour Poisson
-                lambda_hat = np.mean(items)
+                # Calculer le lambda moyen pour cette colonne et cette date
+                lambda_hat = np.mean(valeurs_originales)
                 
-                # Vérifier que lambda est positif
                 if lambda_hat > 0:
-                    try:
-                        # Utiliser Poisson si possible
-                        values = np.random.poisson(lam=lambda_hat, size=temp.shape[0])
-                    except:
-                        # Fallback vers choice si Poisson échoue
-                        values = np.random.choice(items, size=temp.shape[0], replace=True)
+                    # Simuler en préservant la variabilité relative entre les intervalles
+                    valeurs_simulees = np.random.poisson(lam=lambda_hat, size=len(valeurs_originales))
                 else:
-                    # Si lambda <= 0, utiliser choice
-                    values = np.random.choice(items, size=temp.shape[0], replace=True)
+                    valeurs_simulees = np.zeros_like(valeurs_originales)
                 
-                data_value[lines, j] = values
-        
-        data_value = pd.DataFrame(data_value, columns=df.columns[2:])
-        data_final = pd.concat([data_index, data_value], axis=1)
+                # Mettre à jour les valeurs dans le DataFrame final
+                data_final.loc[mask, col] = valeurs_simulees
         
         return data_final
         
@@ -158,7 +135,7 @@ def montecarlo(df: pd.DataFrame) -> pd.DataFrame:
         print(f"Erreur dans montecarlo: {e}")
         return df  # Retourner le DataFrame original en cas d'erreur
 
-def bootstrap(df: pd.DataFrame) -> pd.DataFrame:
+def bootstrap_ameliore(df: pd.DataFrame) -> pd.DataFrame:
     """
     Rééchantillonnage Bootstrap avec remplacement
     
@@ -169,43 +146,32 @@ def bootstrap(df: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: DataFrame rééchantillonné
     """
     try:
-        n_row = df.shape[0]
-        n_col = df.shape[1]
+        # Copie de la structure du DataFrame original
+        data_final = df.copy()
         
-        # Gérer les deux cas possibles pour les colonnes de date/interval
-        if 'ref_date' in df.columns and 'interval' in df.columns:
-            data_index = df.iloc[:, :2]  # ref_date, interval
-            interval_col = 'interval'
-        elif 'SDATE' in df.columns and 'INTERVAL' in df.columns:
-            data_index = df.iloc[:, :2]  # SDATE, INTERVAL
-            interval_col = 'INTERVAL'
-        else:
-            # Fallback: prendre les 2 premières colonnes
-            data_index = df.iloc[:, :2]
-            interval_col = df.columns[1] if len(df.columns) > 1 else df.columns[0]
+        # Identifier les colonnes numériques (montants)
+        date_col = 'ref_date' if 'ref_date' in df.columns else 'SDATE'
+        colonnes_numeriques = [col for col in df.columns if col not in [date_col, 'INTERVAL']]
         
-        data_value = np.zeros((n_row, n_col - 2))
+        # Groupement par date pour préserver la structure temporelle
+        dates_uniques = df[date_col].unique()
         
-        # Obtenir les intervalles uniques
-        intervals = df[interval_col].unique()
-        intervals.sort()
+        # Créer une liste de toutes les dates disponibles pour le rééchantillonnage
+        dates_disponibles = list(dates_uniques)
         
-        for i in intervals:
-            temp = df[df[interval_col] == i]
-            temp = temp.iloc[:, 2:]  # Exclure les colonnes de date/interval
+        for date in dates_uniques:
+            # Rééchantillonner une date aléatoire (avec remise)
+            date_echantillon = np.random.choice(dates_disponibles)
             
-            # Corriger le calcul des indices pour éviter les débordements
-            interval_index = list(intervals).index(i)
-            lines = [interval_index + n * len(intervals) for n in range(temp.shape[0])]
+            # Filtrer les données originales pour la date échantillonnée
+            mask_original = df[date_col] == date_echantillon
+            mask_cible = df[date_col] == date
             
-            for j in range(temp.shape[1]):
-                items = temp.iloc[:, j]
-                # Rééchantillonnage avec remplacement
-                values = np.random.choice(items, size=temp.shape[0], replace=True)
-                data_value[lines, j] = values
-        
-        data_value = pd.DataFrame(data_value, columns=df.columns[2:])
-        data_final = pd.concat([data_index, data_value], axis=1)
+            donnees_echantillon = df[mask_original].copy()
+            
+            # Pour chaque colonne numérique, copier les valeurs de la date échantillonnée
+            for col in colonnes_numeriques:
+                data_final.loc[mask_cible, col] = donnees_echantillon[col].values
         
         return data_final
         
@@ -241,8 +207,8 @@ def estimation(lending_df, recovery_df, alpha=0.95, N=10000, method="Montecarlo"
         if method_lower == "montecarlo":
             print(f"🚀 Lancement de {N} simulations Monte Carlo...")
             for i in tqdm(range(N), desc="Monte Carlo"):
-                temp_lending = montecarlo(lending_df)
-                temp_recovery = montecarlo(recovery_df)
+                temp_lending = montecarlo_ameliore(lending_df)
+                temp_recovery = montecarlo_ameliore(recovery_df)
                 provisions = provision(temp_lending, temp_recovery)
                 list_provision.append(provisions)
             
@@ -254,8 +220,8 @@ def estimation(lending_df, recovery_df, alpha=0.95, N=10000, method="Montecarlo"
         elif method_lower == "bootstrap":
             print(f"🚀 Lancement de {N} simulations Bootstrap...")
             for i in tqdm(range(N), desc="Bootstrap"):
-                temp_lending = bootstrap(lending_df)
-                temp_recovery = bootstrap(recovery_df)
+                temp_lending = bootstrap_ameliore(lending_df)
+                temp_recovery = bootstrap_ameliore(recovery_df)
                 provisions = provision(temp_lending, temp_recovery)
                 list_provision.append(provisions)
             
@@ -479,11 +445,11 @@ def calculate_simulated_cumulative_trajectories(lending_df, recovery_df, method=
             
             # Générer des données simulées avec la même structure
             if method.lower() == "montecarlo":
-                simulated_lending = montecarlo(lending_df)
-                simulated_recovery = montecarlo(recovery_df)
+                simulated_lending = montecarlo_ameliore(lending_df)
+                simulated_recovery = montecarlo_ameliore(recovery_df)
             elif method.lower() == "bootstrap":
-                simulated_lending = bootstrap(lending_df)
-                simulated_recovery = bootstrap(recovery_df)
+                simulated_lending = bootstrap_ameliore(lending_df)
+                simulated_recovery = bootstrap_ameliore(recovery_df)
             else:
                 print(f"❌ Méthode inconnue: {method}")
                 continue
