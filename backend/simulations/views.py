@@ -23,7 +23,8 @@ from .calculations import (
     get_risk_level_for_provision,
     calculate_real_cumulative,
     calculate_simulated_cumulative_trajectories,
-    calculate_density_curve
+    calculate_density_curve,
+    generate_trajectory_plot
 )
 
 class SimulationListCreateView(generics.ListCreateAPIView):
@@ -225,6 +226,16 @@ class SimulationResultsView(generics.RetrieveAPIView):
             print(f"   Longueur de la première trajectoire: {len(simulated_cumulative_data[0])}")
             print(f"   Longueur de la trajectoire réelle: {len(real_cumulative)}")
         
+        # Générer le graphique des trajectoires
+        print(f"🎨 Génération du graphique des trajectoires...")
+        trajectory_result = generate_trajectory_plot(
+            lending_df=lending_df,
+            recovery_df=recovery_df,
+            method=simulation.method,
+            num_trajectories=min(20, len(simulated_provisions))
+        )
+        print(f"📊 Graphique des trajectoires généré: {trajectory_result['success'] if trajectory_result else 'Erreur'}")
+        
         # Générer la courbe de densité
         print(f"🎨 Génération de la courbe de densité...")
         density_result = calculate_density_curve(simulated_provisions, simulation.method)
@@ -242,6 +253,11 @@ class SimulationResultsView(generics.RetrieveAPIView):
             'x_axis_values': x_axis_values,  # Valeurs spécifiques pour l'axe X des graphiques
             'percentiles': percentiles,
             'confidence_interval': confidence_interval,
+            'trajectory_plot': {
+                'image_base64': trajectory_result.get('image_base64', '') if trajectory_result else '',
+                'success': trajectory_result.get('success', False) if trajectory_result else False,
+                'stats': trajectory_result.get('stats', {}) if trajectory_result else {}
+            },
             'density_curve': {
                 'image_base64': density_result.get('image_base64', '') if density_result else '',
                 'success': density_result.get('success', False) if density_result else False

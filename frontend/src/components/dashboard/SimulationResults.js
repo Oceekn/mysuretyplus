@@ -268,66 +268,53 @@ const SimulationResults = ({ results, onReload }) => {
           </Col>
         </Row>
 
-        {/* Graphique de trajectoire des transactions */}
-        <Card title="📈 Trajectoire des Transactions" size="small">
-          <ChartContainer style={{ height: '600px', width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={currentChartData} margin={{ top: 40, right: 60, left: 60, bottom: 100 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis 
-                  dataKey="period" 
-                  angle={-45}
-                  textAnchor="end"
-                  height={120}
-                  interval="preserveStartEnd"
-                  tick={{ fontSize: 12 }}
-                  tickCount={15}
-                  domain={['dataMin', 'dataMax']}
-                />
-                <YAxis 
-                  tickFormatter={(value) => formatCurrency(value)}
-                  width={160}
-                  tick={{ fontSize: 12 }}
-                />
-                <Tooltip 
-                  formatter={(value) => formatCurrency(value)}
-                  labelFormatter={(label) => `Période ${label}`}
-                />
-                <Legend />
-                {/* Ligne des données réelles */}
-                <Line 
-                  type="monotone" 
-                  dataKey="value" 
-                  stroke="#1890ff" 
-                  strokeWidth={4}
-                  dot={false}
-                  data={currentChartData.filter(d => d.type === 'Réel')}
-                  name="Données Réelles"
-                />
-                {/* Lignes des simulations en gris */}
-                {Array.from(new Set(currentChartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
-                  // Couleur grise pour toutes les simulations
-                  const color = '#8c8c8c';
-                  
-                  return (
-                    <Line
-                      key={type}
-                      type="linear"
-                      dataKey="value"
-                      stroke={color}
-                      strokeWidth={2}
-                      dot={false}
-                      data={currentChartData.filter(d => d.type === type)}
-                      name={type}
-                    />
-                  );
-                })}
-              </LineChart>
-            </ResponsiveContainer>
-          </ChartContainer>
-          <Text type="secondary">
-            Ligne bleue : données réelles, Lignes grises : simulations
-          </Text>
+        {/* Graphique de trajectoire des transactions - Image Base64 intégrée */}
+        <Card title="📈 Trajectoire des Transactions (Montants Cumulés)" size="small">
+          <div style={{
+            height: '500px',
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: '#fafafa',
+            borderRadius: '8px',
+            position: 'relative',
+            overflow: 'hidden'
+          }}>
+            {results.trajectory_plot?.image_base64 ? (
+              <img
+                src={results.trajectory_plot.image_base64}
+                alt={`Trajectoire des transactions ${results.method}`}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                  animation: 'fadeIn 0.5s ease-in',
+                  borderRadius: '4px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)'
+                }}
+                onError={(e) => {
+                  console.error('Erreur de chargement de l\'image:', e);
+                  e.target.style.display = 'none';
+                }}
+              />
+            ) : (
+              <div style={{
+                textAlign: 'center',
+                color: '#666',
+                animation: 'pulse 1.5s ease-in-out infinite'
+              }}>
+                <div style={{ fontSize: '24px', marginBottom: '16px' }}>📈</div>
+                <div>Génération du graphique des trajectoires...</div>
+                <div style={{ fontSize: '12px', marginTop: '8px' }}>
+                  Cette opération peut prendre quelques secondes selon le nombre d'échantillons
+                </div>
+                <div style={{ fontSize: '10px', marginTop: '4px', color: '#999' }}>
+                  Le backend génère l'image avec matplotlib et la convertit en base64
+                </div>
+              </div>
+            )}
+          </div>
         </Card>
 
             {/* Graphique de densité des provisions - Image Base64 intégrée */}

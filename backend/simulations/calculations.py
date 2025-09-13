@@ -561,6 +561,218 @@ def optimize_trajectory_spread(trajectory, real_cumulative, trajectory_index, to
         return trajectory
 
 
+def load_and_preprocess_data(lending_df, recovery_df):
+    """
+    Prétraite les données depuis les DataFrames
+    """
+    # Nettoyage des noms de colonnes (supprimer les espaces)
+    lending_df.columns = lending_df.columns.str.strip()
+    recovery_df.columns = recovery_df.columns.str.strip()
+    
+    # Conversion des colonnes numériques
+    numeric_cols_lending = [col for col in lending_df.columns if col not in ['ref_date', 'INTERVAL']]
+    numeric_cols_recovery = [col for col in recovery_df.columns if col not in ['SDATE', 'INTERVAL']]
+    
+    for col in numeric_cols_lending:
+        lending_df[col] = pd.to_numeric(lending_df[col], errors='coerce').fillna(0)
+    
+    for col in numeric_cols_recovery:
+        recovery_df[col] = pd.to_numeric(recovery_df[col], errors='coerce').fillna(0)
+    
+    return lending_df, recovery_df
+
+def calculate_cash_flow(lending_df, recovery_df):
+    """
+    Calcule le flux de trésorerie net à partir des données d'emprunts et de remboursements
+    en utilisant la fonction calculer_somme personnalisée
+    """
+    # Calcul du montant total des emprunts par ligne
+    lending_df['total_lending'] = calculer_somme(lending_df)
+    
+    # Calcul du montant total des remboursements par ligne
+    recovery_df['total_recovery'] = calculer_somme(recovery_df)
+    
+    # Création d'un identifiant unique pour chaque ligne (date + intervalle)
+    lending_df['datetime_id'] = lending_df['ref_date'] + '_' + lending_df['INTERVAL'].astype(str)
+    recovery_df['datetime_id'] = recovery_df['SDATE'] + '_' + recovery_df['INTERVAL'].astype(str)
+    
+    # Fusion des données
+    merged_df = pd.merge(lending_df[['datetime_id', 'total_lending']], 
+                        recovery_df[['datetime_id', 'total_recovery']], 
+                        on='datetime_id', how='outer').fillna(0)
+    
+    # Calcul du flux net (emprunts - remboursements)
+    merged_df['net_flow'] = merged_df['total_lending'] - merged_df['total_recovery']
+    
+    # Tri par datetime_id (qui représente l'ordre chronologique)
+    merged_df = merged_df.sort_values('datetime_id').reset_index(drop=True)
+    
+    # Calcul de la trajectoire cumulative
+    merged_df['cumulative_flow'] = merged_df['net_flow'].cumsum()
+    
+    return merged_df
+
+def generate_simulations_avance(original_lending, original_recovery, n_simulations=50, method='montecarlo'):
+    """
+    Génère des simulations avancées qui préservent la structure temporelle
+    """
+    simulated_lending_list = []
+    simulated_recovery_list = []
+    
+    for i in range(n_simulations):
+        if method == 'montecarlo':
+            # Utiliser la version améliorée qui préserve la structure temporelle
+            sim_lending = montecarlo_ameliore(original_lending)
+            sim_recovery = montecarlo_ameliore(original_recovery)
+        elif method == 'bootstrap':
+            # Utiliser la version améliorée qui préserve la structure temporelle
+            sim_lending = bootstrap_ameliore(original_lending)
+            sim_recovery = bootstrap_ameliore(original_recovery)
+        else:
+            raise ValueError("Méthode doit être 'montecarlo' ou 'bootstrap'")
+        
+        simulated_lending_list.append(sim_lending)
+        simulated_recovery_list.append(sim_recovery)
+    
+    return simulated_lending_list, simulated_recovery_list
+
+def plot_transaction_trajectories(original_lending, original_recovery, 
+                                 simulated_lending_list, simulated_recovery_list,
+                                 original_color='darkblue', simulated_color='lightblue', 
+                                 alpha=0.3, linewidth=0.8, figsize=(15, 8)):
+    """
+    Trace les trajectoires des transactions originales et simulées
+    """
+    # Calcul de la trajectoire originale
+    original_flow = calculate_cash_flow(original_lending, original_recovery)
+    
+    # Calcul des trajectoires simulées
+    simulated_flows = []
+    for i in range(len(simulated_lending_list)):
+        sim_flow = calculate_cash_flow(simulated_lending_list[i], simulated_recovery_list[i])
+        simulated_flows.append(sim_flow)
+    
+    # Création de la figure
+    plt.figure(figsize=figsize)
+    
+    # Tracer toutes les trajectoires simulées
+    for i, sim_flow in enumerate(simulated_flows):
+        plt.plot(sim_flow.index, sim_flow['cumulative_flow'], 
+                color=simulated_color, alpha=alpha, linewidth=linewidth)
+    
+    # Tracer la trajectoire originale (plus épaisse et plus visible)
+    plt.plot(original_flow.index, original_flow['cumulative_flow'], 
+            color=original_color, linewidth=2.5, label='Trajectoire originale')
+    
+    # Configuration du graphique
+    plt.xlabel('Index des transactions', fontsize=12)
+    plt.ylabel('Montant cumulé', fontsize=12)
+    plt.title('Trajectoires des transactions - Originale vs Simulations', fontsize=14, fontweight='bold')
+    plt.grid(True, alpha=0.3)
+    plt.legend()
+    
+    # Améliorer l'apparence
+    plt.tight_layout()
+    plt.show()
+    
+    return original_flow, simulated_flows
+
+def generate_trajectory_plot(lending_df, recovery_df, method="montecarlo", num_trajectories=20):
+    """
+    Génère le graphique des trajectoires des montants cumulés et le retourne en base64
+    """
+    try:
+        import io
+        import base64
+        import matplotlib.pyplot as plt
+        import seaborn as sns
+        
+        print(f"🎯 Génération du graphique des trajectoires - Méthode: {method}, Trajectoires: {num_trajectories}")
+        
+        # Prétraiter les données
+        lending_processed, recovery_processed = load_and_preprocess_data(lending_df.copy(), recovery_df.copy())
+        
+        # Générer les simulations
+        simulated_lending_list, simulated_recovery_list = generate_simulations_avance(
+            lending_processed, recovery_processed, num_trajectories, method
+        )
+        
+        # Calculer la trajectoire originale
+        original_flow = calculate_cash_flow(lending_processed, recovery_processed)
+        
+        # Calculer les trajectoires simulées
+        simulated_flows = []
+        for i in range(len(simulated_lending_list)):
+            sim_flow = calculate_cash_flow(simulated_lending_list[i], simulated_recovery_list[i])
+            simulated_flows.append(sim_flow)
+        
+        # Création de la figure
+        plt.figure(figsize=(16, 8))
+        
+        # Tracer toutes les trajectoires simulées
+        for i, sim_flow in enumerate(simulated_flows):
+            plt.plot(sim_flow.index, sim_flow['cumulative_flow'], 
+                    color='lightblue', alpha=0.15, linewidth=0.7)
+        
+        # Tracer la trajectoire originale (plus épaisse et plus visible)
+        plt.plot(original_flow.index, original_flow['cumulative_flow'], 
+                color='darkblue', linewidth=2.5, label='Trajectoire originale')
+        
+        # Configuration du graphique
+        plt.xlabel('Index des transactions', fontsize=12)
+        plt.ylabel('Montant cumulé (XAF)', fontsize=12)
+        plt.title(f'Trajectoires des transactions - Originale vs Simulations ({method.upper()})', 
+                 fontsize=14, fontweight='bold')
+        plt.grid(True, alpha=0.3)
+        plt.legend()
+        
+        # Améliorer l'apparence
+        plt.tight_layout()
+        
+        # Convertir en base64
+        buffer = io.BytesIO()
+        plt.savefig(buffer, format='png', dpi=100, bbox_inches='tight')
+        buffer.seek(0)
+        
+        image_data = buffer.getvalue()
+        image_base64 = base64.b64encode(image_data).decode('utf-8')
+        buffer.close()
+        plt.close()
+        
+        print(f"✅ Graphique des trajectoires généré et converti en base64 ({len(image_base64)} caractères)")
+        
+        # Statistiques descriptives
+        final_values = [flow['cumulative_flow'].iloc[-1] for flow in simulated_flows]
+        stats = {
+            'original_final_value': float(original_flow['cumulative_flow'].iloc[-1]),
+            'simulated_mean': float(np.mean(final_values)),
+            'simulated_std': float(np.std(final_values)),
+            'simulated_ci_95': [
+                float(np.percentile(final_values, 2.5)),
+                float(np.percentile(final_values, 97.5))
+            ],
+            'num_transactions': len(original_flow),
+            'num_simulations': len(simulated_flows)
+        }
+        
+        return {
+            'success': True,
+            'image_base64': f"data:image/png;base64,{image_base64}",
+            'message': f'Graphique des trajectoires {method} généré avec succès',
+            'stats': stats
+        }
+        
+    except Exception as e:
+        print(f"❌ Erreur dans generate_trajectory_plot: {e}")
+        import traceback
+        traceback.print_exc()
+        return {
+            'success': False,
+            'image_base64': '',
+            'message': f'Erreur lors de la génération du graphique: {e}',
+            'stats': {}
+        }
+
 def calculate_density_curve(provisions_list, method="montecarlo"):
     """
     Calcule la courbe de densité EXACTEMENT selon le code fourni par l'utilisateur
