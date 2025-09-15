@@ -39,11 +39,72 @@ const ResultsContainer = styled.div`
       opacity: 0.5;
     }
   }
+  
+  @keyframes drawLine {
+    from {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+    }
+    to {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 0;
+    }
+  }
+  
+  @keyframes glow {
+    0%, 100% {
+      filter: drop-shadow(0 0 5px rgba(24, 144, 255, 0.3));
+    }
+    50% {
+      filter: drop-shadow(0 0 15px rgba(24, 144, 255, 0.6));
+    }
+  }
+  
+  @keyframes slideInUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  
+  @keyframes bounce {
+    0%, 20%, 50%, 80%, 100% {
+      transform: translateY(0);
+    }
+    40% {
+      transform: translateY(-10px);
+    }
+    60% {
+      transform: translateY(-5px);
+    }
+  }
 `;
 
 const ChartContainer = styled.div`
   height: 400px;
   margin: 16px 0;
+  animation: slideInUp 0.8s ease-out;
+  
+  &:hover {
+    transform: translateY(-2px);
+    transition: transform 0.3s ease;
+  }
+  
+  .recharts-wrapper {
+    animation: fadeIn 1s ease-in;
+  }
+  
+  .recharts-line {
+    animation: drawLine 2s ease-in-out;
+  }
+  
+  .recharts-dot {
+    animation: bounce 0.6s ease-in-out;
+  }
 `;
 
 const MetricCard = styled(Card)`
@@ -69,8 +130,9 @@ const SimulationResults = ({ results, onReload }) => {
   const prepareChartData = () => {
     if (!results?.real_cumulative || !results?.simulated_provisions) return [];
 
-    // Utiliser la numérotation spécifique du backend ou fallback
-    const specificPeriods = results?.x_axis_values || [0, 2, 37, 79, 129, 187, 245, 303, 361, 419, 477, 535, 593, 651, 709, 767, 825, 883, 941, 999, 1071, 1144, 1217, 1290, 1363, 1436, 1509, 1582, 1655, 1728, 1801, 1874, 1947, 2020, 2093, 2184];
+    // Étendre les données pour correspondre à l'axe X : 0, 500, 1000, 1500, 2000
+    const dataLength = results.real_cumulative.length;
+    const specificPeriods = results?.x_axis_values || Array.from({length: dataLength}, (_, i) => Math.round((i / (dataLength - 1)) * 2000));
 
     // Données réelles avec la numérotation spécifique
     const realData = results.real_cumulative.map((value, index) => {
