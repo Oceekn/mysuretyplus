@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Card, Row, Col, Statistic, Button, Space, Tag, Alert, Divider, Typography } from 'antd';
+import { Card, Row, Col, Statistic, Button, Space, Tag, Alert, Divider, Typography, message } from 'antd';
 import { 
   ReloadOutlined, 
   BarChartOutlined, 
@@ -7,6 +7,7 @@ import {
   DownloadOutlined,
   InfoCircleOutlined
 } from '@ant-design/icons';
+import jsPDF from 'jspdf';
 import { 
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   AreaChart, Area, BarChart, Bar
@@ -228,16 +229,197 @@ const SimulationResults = ({ results, onReload }) => {
   };
 
   const formatCurrency = (value) => {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: 'XAF',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
-    }).format(value);
+    if (!value || isNaN(value)) return '0 FCFA';
+    const numValue = Math.round(Number(value));
+    return numValue.toLocaleString('fr-FR') + ' FCFA';
   };
 
   const formatPercentage = (value) => {
     return `${(value * 100).toFixed(1)}%`;
+  };
+
+  // Fonction d'export PDF
+  const handleExport = () => {
+    try {
+      const doc = new jsPDF();
+      let yPosition = 20;
+
+      // Titre principal
+      doc.setFontSize(20);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Rapport de Simulation - EPSILON IA', 20, yPosition);
+      yPosition += 15;
+
+      // Informations de la simulation
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Méthode: ${results.method.toUpperCase()}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Échantillons: ${results.num_samples}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Niveau de confiance: ${formatPercentage(results.alpha)}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Date: ${new Date(results.created_at).toLocaleString()}`, 20, yPosition);
+      yPosition += 20;
+
+      // Informations clés des provisions
+      doc.setFontSize(14);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Informations Clés des Provisions', 20, yPosition);
+      yPosition += 10;
+
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Provision Réelle: ${formatCurrency(results.real_provision)}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Provision 5% (P95): ${formatCurrency(results.percentiles?.['95%'] || 0)}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Provision 2.5% (P97.5): ${formatCurrency(results.percentiles?.['97.5%'] || 0)}`, 20, yPosition);
+      yPosition += 8;
+      doc.text(`Provision 1% (P99): ${formatCurrency(results.percentiles?.['99%'] || 0)}`, 20, yPosition);
+      yPosition += 20;
+
+      // Image de la trajectoire des transactions
+      if (results.trajectory_plot?.image_base64) {
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.text('Trajectoire des Transactions', 20, yPosition);
+        yPosition += 10;
+
+        try {
+          // Convertir l'image base64 en format utilisable
+          const imgData = results.trajectory_plot.image_base64;
+          const img = new Image();
+          img.onload = function() {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+            
+            const imgWidth = 160;
+            const imgHeight = (img.height * imgWidth) / img.width;
+            
+            doc.addImage(imgData, 'PNG', 20, yPosition, imgWidth, imgHeight);
+            yPosition += imgHeight + 20;
+
+            // Image de la courbe de densité sur une nouvelle page
+            if (results.density_curve?.image_base64) {
+              // Nouvelle page pour la courbe de densité
+              doc.addPage();
+              yPosition = 20;
+              
+              doc.setFontSize(14);
+              doc.setFont('helvetica', 'bold');
+              doc.text('Courbe de Densité des Provisions', 20, yPosition);
+              yPosition += 10;
+
+              const densityImgData = results.density_curve.image_base64;
+              const densityImg = new Image();
+              densityImg.onload = function() {
+                const densityCanvas = document.createElement('canvas');
+                const densityCtx = densityCanvas.getContext('2d');
+                densityCanvas.width = densityImg.width;
+                densityCanvas.height = densityImg.height;
+                densityCtx.drawImage(densityImg, 0, 0);
+                
+                // Image plus grande sur la deuxième page
+                const densityImgWidth = 170;
+                const densityImgHeight = (densityImg.height * densityImgWidth) / densityImg.width;
+                
+                doc.addImage(densityImgData, 'PNG', 15, yPosition, densityImgWidth, densityImgHeight);
+                yPosition += densityImgHeight + 20;
+
+                // Image des patterns temporels sur la même page ou nouvelle page
+                if (results.patterns_plot?.image_base64) {
+                  // Vérifier si on a assez d'espace sur la page actuelle
+                  if (yPosition + 100 > 280) { // 280 est approximativement la hauteur d'une page A4
+                    doc.addPage();
+                    yPosition = 20;
+                  }
+                  
+                  doc.setFontSize(14);
+                  doc.setFont('helvetica', 'bold');
+                  doc.text('Patterns Temporels - Emprunts et Remboursements', 20, yPosition);
+                  yPosition += 10;
+
+                  const patternsImgData = results.patterns_plot.image_base64;
+                  const patternsImg = new Image();
+                  patternsImg.onload = function() {
+                    const patternsCanvas = document.createElement('canvas');
+                    const patternsCtx = patternsCanvas.getContext('2d');
+                    patternsCanvas.width = patternsImg.width;
+                    patternsCanvas.height = patternsImg.height;
+                    patternsCtx.drawImage(patternsImg, 0, 0);
+                    
+                    // Image des patterns (plus petite pour tenir sur la page)
+                    const patternsImgWidth = 170;
+                    const patternsImgHeight = (patternsImg.height * patternsImgWidth) / patternsImg.width;
+                    
+                    doc.addImage(patternsImgData, 'PNG', 15, yPosition, patternsImgWidth, patternsImgHeight);
+                    
+                    // Sauvegarder le PDF
+                    doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+                    message.success('Rapport exporté avec succès !');
+                  };
+                  patternsImg.src = patternsImgData;
+                } else {
+                  // Sauvegarder le PDF même sans patterns
+                  doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+                  message.success('Rapport exporté avec succès !');
+                }
+              };
+              densityImg.src = densityImgData;
+            } else {
+              doc.addPage();
+              doc.text('Image de densité non disponible', 20, 30);
+              
+              // Ajouter les patterns même si la densité n'est pas disponible
+              if (results.patterns_plot?.image_base64) {
+                doc.setFontSize(14);
+                doc.setFont('helvetica', 'bold');
+                doc.text('Patterns Temporels - Emprunts et Remboursements', 20, 50);
+                
+                const patternsImgData = results.patterns_plot.image_base64;
+                const patternsImg = new Image();
+                patternsImg.onload = function() {
+                  const patternsCanvas = document.createElement('canvas');
+                  const patternsCtx = patternsCanvas.getContext('2d');
+                  patternsCanvas.width = patternsImg.width;
+                  patternsCanvas.height = patternsImg.height;
+                  patternsCtx.drawImage(patternsImg, 0, 0);
+                  
+                  const patternsImgWidth = 170;
+                  const patternsImgHeight = (patternsImg.height * patternsImgWidth) / patternsImg.width;
+                  
+                  doc.addImage(patternsImgData, 'PNG', 15, 70, patternsImgWidth, patternsImgHeight);
+                  
+                  doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+                  message.success('Rapport exporté avec succès !');
+                };
+                patternsImg.src = patternsImgData;
+              } else {
+                doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+                message.success('Rapport exporté avec succès !');
+              }
+            }
+          };
+          img.src = imgData;
+        } catch (error) {
+          console.error('Erreur lors du traitement de l\'image:', error);
+          doc.text('Erreur lors du chargement de l\'image de trajectoire', 20, yPosition);
+          doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+          message.success('Rapport exporté avec succès !');
+        }
+      } else {
+        doc.text('Images non disponibles', 20, yPosition);
+        doc.save(`simulation_${results.method}_${new Date().toISOString().split('T')[0]}.pdf`);
+        message.success('Rapport exporté avec succès !');
+      }
+    } catch (error) {
+      console.error('Erreur lors de l\'export:', error);
+      message.error('Erreur lors de l\'export du rapport');
+    }
   };
 
   // Mémoriser les données pour éviter les re-renders causés par Math.random()
@@ -281,7 +463,10 @@ const SimulationResults = ({ results, onReload }) => {
             >
               Relancer
             </Button>
-            <Button icon={<DownloadOutlined />}>
+            <Button 
+              icon={<DownloadOutlined />}
+              onClick={handleExport}
+            >
               Exporter
             </Button>
           </Space>
@@ -462,56 +647,53 @@ const SimulationResults = ({ results, onReload }) => {
                       </Row>
         </Card>
 
-        {/* Nouveau graphique pour les simulations uniquement */}
-        <Card title="🎯 Graphique des Simulations" size="small">
-          <ChartContainer style={{ height: '500px', width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={currentChartData.filter(d => d.type !== 'Réel')} margin={{ top: 30, right: 50, left: 50, bottom: 80 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis 
-                  dataKey="period" 
-                  angle={-45}
-                  textAnchor="end"
-                  height={100}
-                  interval="preserveStartEnd"
-                  tick={{ fontSize: 12 }}
-                  domain={['dataMin', 'dataMax']}
-                />
-                <YAxis 
-                  tickFormatter={(value) => formatCurrency(value)}
-                  width={140}
-                  tick={{ fontSize: 12 }}
-                />
-                <Tooltip 
-                  formatter={(value) => formatCurrency(value)}
-                  labelFormatter={(label) => `Période ${label}`}
-                />
-                <Legend />
-                {/* Lignes des simulations uniquement */}
-                {Array.from(new Set(currentChartData.filter(d => d.type !== 'Réel').map(d => d.type))).map((type, index) => {
-                  // Couleurs différentes pour chaque simulation
-                  const colors = ['#722ed1', '#9254de', '#b37feb', '#d3adf7', '#efdbff', '#f9f0ff', '#722ed1', '#9254de', '#b37feb', '#d3adf7'];
-                  const color = colors[index % colors.length];
-                  
-                  return (
-                    <Line
-                      key={type}
-                      type="linear"
-                      dataKey="value"
-                      stroke={color}
-                      strokeWidth={2}
-                      dot={false}
-                      data={currentChartData.filter(d => d.type === type)}
-                      name={type}
-                    />
-                  );
-                })}
-              </LineChart>
-            </ResponsiveContainer>
-          </ChartContainer>
-          <Text type="secondary">
-            Graphique montrant uniquement les trajectoires des simulations
-          </Text>
+        {/* Patterns Temporels */}
+        <Card title={`📈 Patterns Temporels (Méthode ${results.method})`} size="small">
+          <div style={{
+            height: '500px',
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: '#fafafa',
+            borderRadius: '8px',
+            position: 'relative',
+            overflow: 'hidden'
+          }}>
+            {results.patterns_plot?.image_base64 ? (
+              <img
+                src={results.patterns_plot.image_base64}
+                alt={`Patterns temporels ${results.method}`}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                  animation: 'fadeIn 0.5s ease-in',
+                  borderRadius: '4px',
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)'
+                }}
+                onError={(e) => {
+                  console.error('Erreur de chargement de l\'image:', e);
+                  e.target.style.display = 'none';
+                }}
+              />
+            ) : (
+              <div style={{
+                textAlign: 'center',
+                color: '#666',
+                animation: 'pulse 1.5s ease-in-out infinite'
+              }}>
+                <div style={{ fontSize: '24px', marginBottom: '16px' }}>📈</div>
+                <div>Génération des patterns temporels...</div>
+                <div style={{ fontSize: '12px', marginTop: '8px' }}>
+                  Cette opération peut prendre quelques secondes selon le nombre d'échantillons
+                </div>
+                <div style={{ fontSize: '10px', marginTop: '4px', color: '#999' }}>
+                  Le backend génère l'image avec matplotlib et la convertit en base64
+                </div>
+              </div>
+            )}
+          </div>
         </Card>
 
         {/* Statistiques détaillées */}

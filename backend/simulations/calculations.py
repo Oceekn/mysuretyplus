@@ -236,12 +236,38 @@ def estimation(lending_df, recovery_df, alpha=0.95, N=10000, method="Montecarlo"
         # Calculer la courbe de densité
         density_curve = calculate_density_curve(list_provision, method_lower)
         
+        # Générer les patterns temporels
+        print(f"🔄 Génération des patterns temporels...")
+        simulated_lending_list = []
+        simulated_recovery_list = []
+        
+        # Générer les simulations pour les patterns (maximum 20 pour la performance)
+        max_patterns_simulations = min(20, N)
+        for i in range(max_patterns_simulations):
+            if method_lower == "montecarlo":
+                temp_lending = montecarlo_ameliore(lending_df)
+                temp_recovery = montecarlo_ameliore(recovery_df)
+            else:  # bootstrap
+                temp_lending = bootstrap_ameliore(lending_df)
+                temp_recovery = bootstrap_ameliore(recovery_df)
+            
+            simulated_lending_list.append(temp_lending)
+            simulated_recovery_list.append(temp_recovery)
+        
+        # Générer le graphique des patterns temporels
+        patterns_plot = generate_temporal_patterns_plot(
+            lending_df, recovery_df, 
+            simulated_lending_list, simulated_recovery_list,
+            method_lower, max_patterns_simulations
+        )
+        
         print(f"🎉 Estimation terminée - {len(list_provision)} provisions au total")
         
         # Retourner un dictionnaire avec les provisions selon la méthode
         result = {
             'provisions': list_provision,
-            'density_curve': density_curve
+            'density_curve': density_curve,
+            'patterns_plot': patterns_plot
         }
         
         if method_lower == "montecarlo":
@@ -991,5 +1017,140 @@ def calculate_density_curve(provisions_list, method="montecarlo"):
         import traceback
         traceback.print_exc()
         return None
+
+
+def generate_temporal_patterns_plot(lending_df, recovery_df, simulated_lending_list=None, simulated_recovery_list=None, method='montecarlo', num_samples=20):
+    """
+    Génère les graphiques des patterns temporels pour lending et recovery
+    
+    Args:
+        lending_df: DataFrame des données de lending originales
+        recovery_df: DataFrame des données de recovery originales
+        simulated_lending_list: Liste des DataFrames de lending simulés (optionnel)
+        simulated_recovery_list: Liste des DataFrames de recovery simulés (optionnel)
+        method: Méthode de simulation ('montecarlo' ou 'bootstrap')
+        num_samples: Nombre d'échantillons de simulation
+        
+    Returns:
+        dict: Dictionnaire contenant les images base64 des patterns
+    """
+    try:
+        import io
+        import base64
+        
+        print(f"🔄 Génération des patterns temporels ({method}, {num_samples} échantillons)...")
+        
+        # Générer les simulations si elles ne sont pas fournies
+        if not simulated_lending_list or not simulated_recovery_list:
+            print(f"🔄 Génération des simulations pour les patterns...")
+            simulated_lending_list = []
+            simulated_recovery_list = []
+            
+            for i in range(num_samples):
+                if method.lower() == 'montecarlo':
+                    sim_lending = montecarlo_ameliore(lending_df)
+                    sim_recovery = montecarlo_ameliore(recovery_df)
+                else:  # bootstrap
+                    sim_lending = bootstrap_ameliore(lending_df)
+                    sim_recovery = bootstrap_ameliore(recovery_df)
+                
+                simulated_lending_list.append(sim_lending)
+                simulated_recovery_list.append(sim_recovery)
+        
+        # Configuration de matplotlib
+        plt.style.use('default')
+        sns.set_palette("husl")
+        
+        # Identifier les colonnes de date
+        lending_date_col = 'ref_date' if 'ref_date' in lending_df.columns else 'SDATE'
+        recovery_date_col = 'SDATE' if 'SDATE' in recovery_df.columns else 'ref_date'
+        
+        # Identifier les colonnes numériques
+        lending_numeric_cols = [col for col in lending_df.columns if col not in [lending_date_col, 'INTERVAL']]
+        recovery_numeric_cols = [col for col in recovery_df.columns if col not in [recovery_date_col, 'INTERVAL']]
+        
+        # Créer une figure avec deux sous-graphiques
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(15, 12))
+        
+        # === PATTERN LENDING ===
+        # Calculer la somme quotidienne pour les données originales
+        lending_original_daily = lending_df.groupby(lending_date_col)[lending_numeric_cols].sum().sum(axis=1)
+        
+        # Tracer la ligne originale
+        ax1.plot(range(len(lending_original_daily)), lending_original_daily.values, 
+                'b-', linewidth=3, label='Données Originales', alpha=0.8)
+        
+        # Tracer les simulations (maximum 10 pour la lisibilité)
+        max_simulations_to_show = min(10, len(simulated_lending_list))
+        for i in range(max_simulations_to_show):
+            sim_df = simulated_lending_list[i]
+            sim_daily = sim_df.groupby(lending_date_col)[lending_numeric_cols].sum().sum(axis=1)
+            ax1.plot(range(len(sim_daily)), sim_daily.values, 
+                    'r-', alpha=0.3, linewidth=1)
+        
+        ax1.set_title(f'Patterns Temporels - Emprunts (Méthode {method.upper()})', 
+                     fontsize=14, fontweight='bold')
+        ax1.set_xlabel('Jours (séquence temporelle)')
+        ax1.set_ylabel('Nombre total de transactions')
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # === PATTERN RECOVERY ===
+        # Calculer la somme quotidienne pour les données originales
+        recovery_original_daily = recovery_df.groupby(recovery_date_col)[recovery_numeric_cols].sum().sum(axis=1)
+        
+        # Tracer la ligne originale
+        ax2.plot(range(len(recovery_original_daily)), recovery_original_daily.values, 
+                'g-', linewidth=3, label='Données Originales', alpha=0.8)
+        
+        # Tracer les simulations (maximum 10 pour la lisibilité)
+        for i in range(max_simulations_to_show):
+            sim_df = simulated_recovery_list[i]
+            sim_daily = sim_df.groupby(recovery_date_col)[recovery_numeric_cols].sum().sum(axis=1)
+            ax2.plot(range(len(sim_daily)), sim_daily.values, 
+                    'orange', alpha=0.3, linewidth=1)
+        
+        ax2.set_title(f'Patterns Temporels - Remboursements (Méthode {method.upper()})', 
+                     fontsize=14, fontweight='bold')
+        ax2.set_xlabel('Jours (séquence temporelle)')
+        ax2.set_ylabel('Nombre total de transactions')
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+        
+        # Ajuster l'espacement
+        plt.tight_layout()
+        
+        # Générer l'image et la convertir en base64
+        buffer = io.BytesIO()
+        plt.savefig(buffer, format='png', dpi=100, bbox_inches='tight')
+        buffer.seek(0)
+        
+        image_data = buffer.getvalue()
+        image_base64 = base64.b64encode(image_data).decode('utf-8')
+        buffer.close()
+        plt.close()
+        
+        print(f"✅ Patterns temporels générés et convertis en base64 ({len(image_base64)} caractères)")
+        
+        return {
+            'success': True,
+            'image_base64': f"data:image/png;base64,{image_base64}",
+            'message': f'Patterns temporels {method} générés avec succès',
+            'method': method,
+            'num_samples': num_samples,
+            'simulations_shown': max_simulations_to_show
+        }
+        
+    except Exception as e:
+        print(f"❌ Erreur lors de la génération des patterns temporels: {e}")
+        plt.close()  # Fermer la figure en cas d'erreur
+        return {
+            'success': False,
+            'image_base64': "",
+            'message': f'Erreur lors de la génération des patterns temporels: {str(e)}',
+            'method': method,
+            'num_samples': num_samples,
+            'simulations_shown': 0
+        }
 
 

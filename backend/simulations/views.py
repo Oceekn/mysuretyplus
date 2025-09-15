@@ -24,7 +24,8 @@ from .calculations import (
     calculate_real_cumulative,
     calculate_simulated_cumulative_trajectories,
     calculate_density_curve,
-    generate_trajectory_plot
+    generate_trajectory_plot,
+    generate_temporal_patterns_plot
 )
 
 class SimulationListCreateView(generics.ListCreateAPIView):
@@ -241,6 +242,18 @@ class SimulationResultsView(generics.RetrieveAPIView):
         density_result = calculate_density_curve(simulated_provisions, simulation.method)
         print(f"📊 Courbe de densité générée: {density_result['success'] if density_result else 'Erreur'}")
         
+        # Générer les patterns temporels
+        print(f"🎨 Génération des patterns temporels...")
+        patterns_result = generate_temporal_patterns_plot(
+            lending_df=lending_df,
+            recovery_df=recovery_df,
+            simulated_lending_list=[],  # Sera généré dans la fonction
+            simulated_recovery_list=[],  # Sera généré dans la fonction
+            method=simulation.method,
+            num_samples=min(20, simulation.num_samples)
+        )
+        print(f"📊 Patterns temporels générés: {patterns_result['success'] if patterns_result else 'Erreur'}")
+        
         response_data = {
             'id': simulation.id,
             'method': simulation.method,
@@ -261,6 +274,13 @@ class SimulationResultsView(generics.RetrieveAPIView):
             'density_curve': {
                 'image_base64': density_result.get('image_base64', '') if density_result else '',
                 'success': density_result.get('success', False) if density_result else False
+            },
+            'patterns_plot': {
+                'image_base64': patterns_result.get('image_base64', '') if patterns_result else '',
+                'success': patterns_result.get('success', False) if patterns_result else False,
+                'method': patterns_result.get('method', simulation.method) if patterns_result else simulation.method,
+                'num_samples': patterns_result.get('num_samples', min(20, simulation.num_samples)) if patterns_result else min(20, simulation.num_samples),
+                'simulations_shown': patterns_result.get('simulations_shown', 0) if patterns_result else 0
             },
             'status': simulation.status,
             'created_at': simulation.created_at,

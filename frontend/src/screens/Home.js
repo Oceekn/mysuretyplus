@@ -330,33 +330,33 @@ const Home = () => {
 
       <ActionButtons>
         <Space size="large" wrap style={{ width: '100%', justifyContent: 'center' }}>
-          <StyledButton
-            type="primary"
-            size="large"
-            icon={<ArrowRightOutlined />}
-            onClick={() => navigate('/login')}
-            style={{ minWidth: '220px' }}
-          >
-            Se Connecter
-          </StyledButton>
-          
-          <SecondaryButton
-            size="large"
-            icon={<InfoCircleOutlined />}
-            onClick={() => navigate('/about')}
-            style={{ minWidth: '160px' }}
-          >
-            À Propos
-          </SecondaryButton>
-          
-          <SecondaryButton
-            size="large"
-            icon={<QuestionCircleOutlined />}
-            onClick={() => navigate('/faq')}
-            style={{ minWidth: '160px' }}
-          >
-            FAQ
-          </SecondaryButton>
+            <StyledButton
+              type="primary"
+              size="large"
+              icon={<ArrowRightOutlined />}
+              onClick={() => navigate('/login')}
+              style={{ minWidth: '220px' }}
+            >
+              Se Connecter
+            </StyledButton>
+            
+            <SecondaryButton
+              size="large"
+              icon={<InfoCircleOutlined />}
+              onClick={() => navigate('/about')}
+              style={{ minWidth: '160px' }}
+            >
+              À Propos
+            </SecondaryButton>
+            
+            <SecondaryButton
+              size="large"
+              icon={<QuestionCircleOutlined />}
+              onClick={() => navigate('/faq')}
+              style={{ minWidth: '160px' }}
+            >
+              FAQ
+            </SecondaryButton>
         </Space>
       </ActionButtons>
     </HomeContainer>
